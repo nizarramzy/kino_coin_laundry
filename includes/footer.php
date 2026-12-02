@@ -18,6 +18,10 @@ $show_bottom_nav = $show_bottom_nav ?? true;
                     <span class="tab-icon"><?= get_icon('transaksi', 20) ?></span>
                     <span>Transaksi</span>
                 </a>
+                <a href="dropoff-harian.php" class="nav-tab <?= $active_tab === 'dropoff' ? 'active' : '' ?>">
+                    <span class="tab-icon"><?= get_icon('master', 20) ?></span>
+                    <span>Drop Off</span>
+                </a>
                 <a href="pelanggan.php" class="nav-tab <?= $active_tab === 'pelanggan' ? 'active' : '' ?>">
                     <span class="tab-icon"><?= get_icon('pelanggan', 20) ?></span>
                     <span>Pelanggan</span>
@@ -40,6 +44,14 @@ $show_bottom_nav = $show_bottom_nav ?? true;
                     <span class="tab-icon"><?= get_icon('laporan', 20) ?></span>
                     <span>Laporan</span>
                 </a>
+                <a href="dropoff-harian.php" class="nav-tab <?= $active_tab === 'dropoff' ? 'active' : '' ?>">
+                    <span class="tab-icon"><?= get_icon('master', 20) ?></span>
+                    <span>Drop Off</span>
+                </a>
+                <a href="pelanggan.php" class="nav-tab <?= $active_tab === 'pelanggan' ? 'active' : '' ?>">
+                    <span class="tab-icon"><?= get_icon('pelanggan', 20) ?></span>
+                    <span>Pelanggan</span>
+                </a>
                 <a href="master.php" class="nav-tab <?= $active_tab === 'master' ? 'active' : '' ?>">
                     <span class="tab-icon"><?= get_icon('master', 20) ?></span>
                     <span>Master</span>
@@ -51,6 +63,10 @@ $show_bottom_nav = $show_bottom_nav ?? true;
                 <a href="presensi.php" class="nav-tab <?= $active_tab === 'presensi' ? 'active' : '' ?>">
                     <span class="tab-icon"><?= get_icon('presensi', 20) ?></span>
                     <span>Presensi</span>
+                </a>
+                <a href="javascript:void(0)" onclick="openModal('modalLogoutConfirm')" class="nav-tab">
+                    <span class="tab-icon"><?= get_icon('keluar', 20) ?></span>
+                    <span>Keluar</span>
                 </a>
 
             <?php elseif ($app_role === 'pelanggan'): ?>
@@ -83,7 +99,10 @@ $show_bottom_nav = $show_bottom_nav ?? true;
             </p>
             <div style="display: flex; gap: 10px;">
                 <button type="button" class="btn btn-outline" onclick="closeModal('modalLogoutConfirm')">Batal</button>
-                <a href="../logout.php" class="btn btn-primary" style="background: #1e3a8a;">Ya, Keluar</a>
+                <form action="../logout.php" method="POST" style="flex: 1; margin: 0;">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-primary" style="background: #1e3a8a; width: 100%;">Ya, Keluar</button>
+                </form>
             </div>
         </div>
     </div>

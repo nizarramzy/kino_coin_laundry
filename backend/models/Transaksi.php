@@ -91,17 +91,27 @@ class Transaksi extends BaseModel
             $harga = (int) $layanan['harga'];
             $coinsPerProcess = (int)($layanan['jumlah_koin'] ?? 0);
             $standardWeight = (float)($layanan['berat_standar'] ?? 0);
-            // Drop Off tetap ditagih per proses, tetapi bukan layanan koin mesin.
-            if (stripos((string)$layanan['nama_layanan'], 'drop off') !== false) {
+            // Drop Off tetap ditagih per proses/load, tetapi bukan layanan koin mesin.
+            $isDropOff = stripos((string) $layanan['nama_layanan'], 'drop off') !== false
+                || preg_match('/\bdrop\b/i', (string) $layanan['nama_layanan']) === 1;
+            if ($isDropOff) {
                 $coinsPerProcess = 0;
             }
             if ($coinsPerProcess > 0 || $standardWeight > 0) {
-                $weight = isset($item['berat']) ? (float)$item['berat'] : 0.0;
-                if (!is_finite($weight) || $weight <= 0 || $weight > 999.99) {
-                    throw new InvalidArgumentException('Berat layanan harus lebih dari 0 dan maksimal 999,99 kg.');
+                if ($isDropOff && isset($item['jumlah']) && !isset($item['berat'])) {
+                    $weight = null;
+                    $quantity = (int) $item['jumlah'];
+                    if ($quantity < 1) {
+                        throw new InvalidArgumentException('Jumlah load Drop Off minimal 1.');
+                    }
+                } else {
+                    $weight = isset($item['berat']) ? (float) $item['berat'] : 0.0;
+                    if (!is_finite($weight) || $weight <= 0 || $weight > 999.99) {
+                        throw new InvalidArgumentException('Berat layanan harus lebih dari 0 dan maksimal 999,99 kg.');
+                    }
+                    $processWeight = $standardWeight > 0 ? $standardWeight : ($isDropOff ? 7.0 : 7.5);
+                    $quantity = (int) ceil($weight / $processWeight);
                 }
-                $processWeight = $standardWeight > 0 ? $standardWeight : 7.5;
-                $quantity = (int)ceil($weight / $processWeight);
                 $coinCount = $quantity * $coinsPerProcess;
                 $subtotal = $quantity * $harga;
             } elseif (stripos((string)$layanan['nama_layanan'], 'lipat') !== false) {

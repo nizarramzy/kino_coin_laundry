@@ -6,41 +6,40 @@ require_once __DIR__ . '/includes/data.php';
 
 $login_error = '';
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    $username = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
-
-    if (empty($username) || empty($password)) {
-        $login_error = 'Username dan password wajib diisi.';
+    if (!verify_form_csrf()) {
+        $login_error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.';
     } else {
-        $response = api_call('auth', 'login', 'POST', [], [
-            'username' => $username,
-            'password' => $password,
-        ]);
+        $username = trim((string) ($_POST['username'] ?? ''));
+        $password = (string) ($_POST['password'] ?? '');
 
-        if (!api_ok($response)) {
-            $login_error = $response['status'] === 401
-                ? 'Username atau password salah.'
-                : api_error_message($response);
+        if (empty($username) || empty($password)) {
+            $login_error = 'Username dan password wajib diisi.';
         } else {
-            $account = $response['data']['user'] ?? [];
-            $role = strtolower((string) ($account['role'] ?? ''));
+            $response = api_call('auth', 'login', 'POST', [], [
+                'username' => $username,
+                'password' => $password,
+            ]);
 
-            if ($role !== 'pemilik') {
-                unset($_SESSION['user_id'], $_SESSION['customer_id'], $_SESSION['role'], $_SESSION['username']);
-                $login_error = 'Akun ini bukan pemilik. Gunakan portal yang sesuai.';
+            if (!api_ok($response)) {
+                $login_error = $response['status'] === 401
+                    ? 'Username atau password salah.'
+                    : api_error_message($response);
             } else {
-                $_SESSION['user_id'] = (int) ($account['id'] ?? 0);
-                $_SESSION['username'] = (string) ($account['nama'] ?? '');
-                $_SESSION['role'] = 'pemilik';
-                $_SESSION['csrf'] = (string) ($response['data']['csrf_token'] ?? bin2hex(random_bytes(32)));
+                $account = $response['data']['user'] ?? [];
+                $role = strtolower((string) ($account['role'] ?? ''));
 
-                if ('pemilik' === 'kasir') {
-                    $active = api_call('shift-operasional', 'current', 'GET');
-                    $_SESSION['kasir_checked_in'] = api_ok($active) && !empty($active['data']['data']);
+                if ($role !== 'pemilik') {
+                    unset($_SESSION['user_id'], $_SESSION['customer_id'], $_SESSION['role'], $_SESSION['username']);
+                    $login_error = 'Akun ini bukan pemilik. Gunakan portal yang sesuai.';
+                } else {
+                    $_SESSION['user_id'] = (int) ($account['id'] ?? 0);
+                    $_SESSION['username'] = (string) ($account['nama'] ?? '');
+                    $_SESSION['role'] = 'pemilik';
+                    $_SESSION['csrf'] = (string) ($response['data']['csrf_token'] ?? ensure_csrf_token());
+
+                    header('Location: admin/index.php');
+                    exit;
                 }
-
-                header('Location: admin/index.php');
-                exit;
             }
         }
     }
@@ -109,6 +108,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             <?php endif; ?>
 
             <form action="login-pemilik.php" method="POST" autocomplete="off">
+                <?= csrf_field() ?>
                 <div class="form-group">
                     <label class="form-label">Username / Email</label>
                     <input type="text" name="username" class="form-control" value="<?= htmlspecialchars($_POST['username'] ?? '') ?>" autocomplete="off" placeholder="Contoh: geiza atau pemilik" required>
@@ -128,6 +128,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     Masuk sebagai Pemilik
                 </button>
             </form>
+
+            <p style="font-size: 12px; color: var(--text-muted); text-align: center; margin-top: 16px;">
+                Lupa password? Hubungi administrator server/hosting untuk memulihkan akun Pemilik.
+            </p>
 
             <div style="margin-top: 22px; text-align: center;">
                 <a href="index.php" style="font-size: 13px; color: var(--text-muted); text-decoration: none; font-weight: 700;">

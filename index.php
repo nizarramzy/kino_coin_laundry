@@ -531,9 +531,12 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
             <a href="pelanggan/login.php" class="btn btn-orange" style="margin-bottom: 10px; font-size: 15px; padding: 14px;">
                 Masuk Pelanggan
             </a>
-            <a href="pelanggan/daftar.php" class="btn" style="background: rgba(255,255,255,0.15); border: 1.5px solid rgba(255,255,255,0.4); color: white; margin-bottom: 18px; padding: 14px;">
+            <a href="pelanggan/daftar.php" class="btn" style="background: rgba(255,255,255,0.15); border: 1.5px solid rgba(255,255,255,0.4); color: white; margin-bottom: 10px; padding: 14px;">
                 Daftar Pelanggan Baru
             </a>
+            <button type="button" onclick="openModal('modalTrackOrder')" class="btn" style="background: rgba(255,255,255,0.08); border: 1px dashed rgba(255,255,255,0.45); color: white; margin-bottom: 18px; padding: 12px; font-size: 13.5px;">
+                Lacak Status Cucian (Tanpa Login)
+            </button>
 
             <div style="font-size: 11px; opacity: 0.75; line-height: 1.6; text-align: center;">
                 Staff? Masuk lewat <strong>Kasir</strong> / <strong>Pemilik</strong> di pojok kanan atas.<br>
@@ -567,6 +570,7 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
                     <div class="lp-cta-row">
                         <a href="pelanggan/login.php" class="lp-btn-primary">Masuk Pelanggan</a>
                         <a href="pelanggan/daftar.php" class="lp-btn-secondary">Daftar Pelanggan Baru</a>
+                        <button type="button" onclick="openModal('modalTrackOrder')" class="lp-btn-secondary" style="cursor:pointer;">Lacak Cucian</button>
                     </div>
                     <div class="lp-meta">
                         <div class="lp-meta-item"><strong>7,5 kg</strong><span>Kapasitas per putaran</span></div>
@@ -631,8 +635,95 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
 
 </div>
 
+<!-- Modal Lacak Status Cucian Publik -->
+<div class="sheet-overlay" id="modalTrackOrder" style="color: var(--text-main);">
+    <div class="sheet-card">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+            <h3 class="sheet-title">Lacak Status Cucian</h3>
+            <button type="button" class="sheet-close" onclick="closeModal('modalTrackOrder')">&times;</button>
+        </div>
+        <p style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 14px;">
+            Masukkan nomor WhatsApp yang didaftarkan saat transaksi untuk melihat status cucian Anda.
+        </p>
+        <form onsubmit="submitPublicTracking(event)" style="display:flex; gap:8px; margin-bottom:14px;">
+            <input type="tel" id="publicTrackPhone" class="form-control" placeholder="08123456789" inputmode="numeric" required style="flex:1;">
+            <button type="submit" class="btn btn-primary" style="width:auto; padding:0 18px;">Cek</button>
+        </form>
+        <div id="publicTrackResult" style="max-height:280px; overflow-y:auto; font-size:12.5px;"></div>
+        <button type="button" class="btn btn-outline" style="margin-top:12px;" onclick="closeModal('modalTrackOrder')">Tutup</button>
+    </div>
+</div>
+
 <script defer src="assets/js/vendor/alpine.min.js"></script>
 <script src="assets/js/app.js"></script>
+<script>
+async function submitPublicTracking(e) {
+    e.preventDefault();
+    var input = document.getElementById('publicTrackPhone');
+    var resultBox = document.getElementById('publicTrackResult');
+    if (!input || !resultBox) return;
+
+    var wa = input.value.replace(/[\s()-]+/g, '');
+    resultBox.innerHTML = '<div style="color:var(--text-muted); padding:12px 0;">Mencari riwayat cucian...</div>';
+
+    try {
+        var res = await fetch('api/index.php?module=riwayat&action=tracking', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ no_hp: wa })
+        });
+        var json = await res.json();
+        if (!res.ok) {
+            resultBox.innerHTML = '<div style="color:#dc2626; font-weight:700; padding:8px 0;">' + escapeHtml(json.error || 'Gagal mencari data.') + '</div>';
+            return;
+        }
+        var items = Array.isArray(json.data) ? json.data : [];
+        if (!items.length) {
+            resultBox.innerHTML = '<div style="color:var(--text-muted); padding:12px 0; text-align:center;">Tidak ada transaksi ditemukan untuk nomor tersebut.</div>';
+            return;
+        }
+        var statusLabels = {
+            antri: 'Antri',
+            proses: 'Diproses',
+            siap_diambil: 'Siap Diambil',
+            selesai: 'Selesai',
+            diambil: 'Sudah Diambil'
+        };
+        resultBox.innerHTML = items.map(function (t) {
+            var st = statusLabels[String(t.status_pengerjaan || 'antri')] || String(t.status_pengerjaan || 'Antri');
+            var total = Number(t.total_bayar || 0).toLocaleString('id-ID');
+            var metode = String(t.jenis_pembayaran || 'cash').toLowerCase() === 'qris' ? 'QRIS' : 'Cash';
+            var koin = Number(t.total_koin || 0);
+            var detailRows = Array.isArray(t.detail_items) && t.detail_items.length > 1
+                ? '<div style="font-size:11px; color:var(--text-muted); margin-top:4px; border-top:1px dashed var(--border); padding-top:4px;">' +
+                    t.detail_items.map(function (d) {
+                        var qtyInfo = d.berat ? (String(d.berat).replace(/\.00$/, '') + ' kg') : (String(d.jumlah || 1) + ' pcs');
+                        return escapeHtml(d.nama_layanan) + ' (' + escapeHtml(qtyInfo) + ') &bull; Rp ' + Number(d.subtotal || 0).toLocaleString('id-ID');
+                    }).join('<br>') +
+                  '</div>'
+                : '';
+            return '<div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px;">' +
+                '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:6px;">' +
+                    '<strong>' + escapeHtml(t.no_invoice || '-') + '</strong>' +
+                    '<div style="display:flex; gap:4px;">' +
+                        '<span class="badge ' + (metode === 'QRIS' ? 'badge-token' : 'badge-tunai') + '">' + metode + '</span>' +
+                        '<span class="badge badge-token">' + escapeHtml(st) + '</span>' +
+                    '</div>' +
+                '</div>' +
+                '<div style="color:var(--text-main); font-weight:600;">' + escapeHtml(t.layanan || 'Layanan Laundry') + '</div>' +
+                detailRows +
+                '<div style="font-size:11px; color:var(--text-muted); margin-top:4px; display:flex; justify-content:space-between;">' +
+                    '<span>' + escapeHtml(t.nama_pelanggan || '') + ' • ' + escapeHtml(String(t.tanggal_transaksi || '').slice(0, 16)) + (koin > 0 ? ' • ' + koin + ' koin' : '') + '</span>' +
+                    '<strong>Rp ' + total + '</strong>' +
+                '</div>' +
+            '</div>';
+        }).join('');
+    } catch (err) {
+        resultBox.innerHTML = '<div style="color:#dc2626; font-weight:700;">Gagal terhubung ke server.</div>';
+    }
+}
+</script>
 <script>
 (function () {
     var root = document.getElementById('lpRoot');

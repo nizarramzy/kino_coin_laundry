@@ -8,7 +8,7 @@ $dotenvLoaded = false;
 if (file_exists($vendorAutoload)) {
     require_once $vendorAutoload;
     if (class_exists('Dotenv\Dotenv')) {
-        $dotenv = Dotenv\Dotenv::createImmutable($projectRoot);
+        $dotenv = Dotenv\Dotenv::createMutable($projectRoot);
         $dotenv->safeLoad();
         $dotenvLoaded = true;
     }
@@ -24,7 +24,7 @@ if (!$dotenvLoaded && file_exists($projectRoot . '/.env')) {
         if (str_contains($line, '=')) {
             [$k, $v] = explode('=', $line, 2);
             $key = trim($k);
-            if (!array_key_exists($key, $_ENV) && getenv($key) === false) {
+            if (!array_key_exists($key, $_ENV)) {
                 $_ENV[$key] = trim($v, " \t\n\r\0\x0B\"'");
             }
         }
@@ -55,7 +55,8 @@ function getConnection(): \PgSql\Connection
     $port = (string) ($cfg['port'] ?? $env('DB_PORT', '5432'));
     $dbname = $cfg['dbname'] ?? $env('DB_DATABASE', 'kino_coin_laundry2');
     $username = $cfg['username'] ?? $env('DB_USERNAME', 'postgres');
-    $password = $cfg['password'] ?? $env('DB_PASSWORD', '12345678');
+    $password = $cfg['password'] ?? $env('DB_PASSWORD', '');
+    $sslmode = $cfg['sslmode'] ?? $env('DB_SSLMODE', '');
 
     // Mengamankan nilai konfigurasi untuk connection string PostgreSQL.
     $quote = static function (string $value): string {
@@ -74,6 +75,10 @@ function getConnection(): \PgSql\Connection
 
     if ($password !== '') {
         $connectionString .= ' password=' . $quote($password);
+    }
+
+    if ($sslmode !== '') {
+        $connectionString .= ' sslmode=' . $quote($sslmode);
     }
 
     $connectionError = '';

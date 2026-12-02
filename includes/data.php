@@ -26,12 +26,18 @@ function salam_waktu(?int $timestamp = null): string
     return 'Selamat malam';
 }
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
+require_once __DIR__ . '/../backend/middleware/session.php';
 require_once __DIR__ . '/../backend/config/database.php';
 require_once __DIR__ . '/api_client.php';
+
+foreach (['services', 'members', 'transactions', 'users', 'shifts', 'shifts_recap', 'presensi', 'attendance_today', 'customer_queue'] as $session_list) {
+    if (!isset($_SESSION[$session_list]) || !is_array($_SESSION[$session_list])) {
+        $_SESSION[$session_list] = [];
+    }
+}
+
+// Inisialisasi token CSRF jika belum ada di sesi
+ensure_csrf_token();
 
 /**
  * Supabase berjalan pada zona UTC, sedangkan jam operasional laundry memakai WIB.
@@ -48,14 +54,49 @@ function db_apply_timezone(): void
     $applied = true;
 }
 
-// Inisialisasi token CSRF jika belum ada di sesi
-if (empty($_SESSION['csrf'])) {
-    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+/**
+ * Ambil tarif satuan koin cuci dan koin kering dari katalog layanan aktif.
+ * Fallback ke 7000 dan 10000 hanya jika katalog belum dimuat.
+ *
+ * @return array{cuci:int, kering:int}
+ */
+function koin_unit_rates(): array
+{
+    $cuci = 7000;
+    $kering = 10000;
+    foreach ($_SESSION['services'] ?? [] as $svc) {
+        $name = strtolower(trim((string) ($svc['nama'] ?? '')));
+        $tarif = (int) ($svc['tarif'] ?? 0);
+        if ($tarif <= 0) {
+            continue;
+        }
+        if ($name === 'cuci') {
+            $cuci = $tarif;
+        } elseif ($name === 'kering') {
+            $kering = $tarif;
+        }
+    }
+    return ['cuci' => $cuci, 'kering' => $kering];
 }
 
 /**
- * Sinkronisasi data real-time langsung dari Supabase PostgreSQL.
- * Mengambil katalog layanan, data member, transaksi, pengguna, dan shift riil.
+ * Label dan badge CSS untuk status pengerjaan cucian.
+ *
+ * @return array{label:string, class:string}
+ */
+function work_status_meta(string $status): array
+{
+    return match (strtolower(trim($status))) {
+        'proses'       => ['label' => 'Diproses', 'class' => 'badge-proses'],
+        'siap_diambil' => ['label' => 'Siap Diambil', 'class' => 'badge-token'],
+        'selesai'      => ['label' => 'Selesai', 'class' => 'badge-lunas'],
+        'diambil'      => ['label' => 'Sudah Diambil', 'class' => 'badge-lunas'],
+        default        => ['label' => 'Antri', 'class' => 'badge-tunai'],
+    };
+}
+
+/**
+ * Sinkronisasi data real-time langsung dari PostgreSQL lewat endpoint controller.
  */
 function api_collect_all(string $module, string $action, array $query = [], int $maxPages = 20): array
 {
@@ -91,10 +132,10 @@ function api_collect_all(string $module, string $action, array $query = [], int 
  * Sinkronisasi seluruh data dari backend (controller API).
  * Semua data halaman berasal dari endpoint backend, bukan query langsung.
  */
-function sync_live_database(): bool
+function sync_live_database(bool $force = false): bool
 {
     static $alreadySynced = false;
-    if ($alreadySynced) {
+    if ($alreadySynced && !$force) {
         return true;
     }
     $alreadySynced = true;
@@ -102,63 +143,91 @@ function sync_live_database(): bool
     try {
         $isOwner = strtolower((string) ($_SESSION['role'] ?? '')) === 'pemilik';
         $isKasir = strtolower((string) ($_SESSION['role'] ?? '')) === 'kasir';
-        $isCustomer = !empty($_SESSION['customer_id']);
+        $isCustomer = !empty($_SESSION['customer_id']) && strtolower((string) ($_SESSION['role'] ?? '')) === 'pelanggan';
 
-        // 1. Katalog layanan
-        $serviceRows = api_collect_all('layanan', 'list');
-        if ($serviceRows !== []) {
-            $services = [];
-            $seen_names = [];
-            foreach ($serviceRows as $row) {
-                $nama = (string) $row['nama_layanan'];
-                $nama_key = strtolower(trim($nama));
-                if (isset($seen_names[$nama_key])) {
-                    continue;
+        // Tutup shift yang tertinggal dari hari sebelumnya supaya tidak "Berjalan" selamanya.
+        if (($isOwner || $isKasir) && empty($GLOBALS['kino_sweep_done'])) {
+            $GLOBALS['kino_sweep_done'] = true;
+            api_call('shift-operasional', 'sweep', 'POST', [], []);
+        }
+
+        // 1. Katalog layanan (hanya untuk user terautentikasi)
+        if ($isOwner || $isKasir || $isCustomer) {
+            $serviceRows = api_collect_all('layanan', 'list');
+            if ($serviceRows !== []) {
+                $services = [];
+                $seen_names = [];
+                foreach ($serviceRows as $row) {
+                    $nama = (string) $row['nama_layanan'];
+                    $nama_key = strtolower(trim($nama));
+                    if (isset($seen_names[$nama_key])) {
+                        continue;
+                    }
+                    $seen_names[$nama_key] = true;
+
+                    $jumlahKoin = (int) ($row['jumlah_koin'] ?? 0);
+                    $beratStandar = isset($row['berat_standar']) && $row['berat_standar'] !== null
+                        ? (float) $row['berat_standar']
+                        : null;
+
+                    if (is_dropoff_service_name($nama)) {
+                        $kategori = 'DROP_OFF';
+                        $label = 'Drop Off & Lipat';
+                        $capKg = $beratStandar ?: 7.0;
+                        $capStr = rtrim(rtrim(number_format((float) $capKg, 2, ',', ''), '0'), ',');
+                        $satuan = 'load (maks ' . $capStr . ' kg)';
+                        $pricingMode = 'block';
+                        $jumlahKoin = 0;
+                    } elseif (stripos($nama, 'lipat') !== false) {
+                        $kategori = 'DROP_OFF';
+                        $label = 'Drop Off & Lipat';
+                        $satuan = 'kg';
+                        $pricingMode = 'per_kg';
+                    } elseif ($jumlahKoin > 0 || ($beratStandar !== null && $beratStandar > 0)) {
+                        $kategori = 'SELF_SERVICE';
+                        $label = 'Self Service (Koin Mesin)';
+                        $satuan = stripos($nama, 'extra dry') !== false ? '20 menit' : 'putaran';
+                        $pricingMode = ($beratStandar !== null && $beratStandar > 0) ? 'block' : 'unit';
+                    } else {
+                        $kategori = 'ADDITIONAL';
+                        $label = 'Additional / Retail';
+                        $satuan = 'pcs';
+                        $pricingMode = 'unit';
+                    }
+
+                    $durasiStr = trim((string) ($row['durasi'] ?? ''));
+                    if ($satuan === '') {
+                        $desc = $durasiStr;
+                    } elseif ($durasiStr !== '' && stripos($durasiStr, $satuan) !== false) {
+                        $desc = $durasiStr;
+                    } else {
+                        $desc = $durasiStr !== '' ? "{$durasiStr} • {$satuan}" : $satuan;
+                    }
+
+                    $isDropService = is_dropoff_service_name($nama);
+                    $services[] = [
+                        'id' => (int) $row['id_layanan'],
+                        'kategori' => $kategori,
+                        'kategori_label' => $label,
+                        'pricing_mode' => $pricingMode,
+                        'nama' => $nama,
+                        'deskripsi' => $desc,
+                        'tarif' => (int) $row['harga'],
+                        'berat_standar' => $beratStandar,
+                        'is_dropoff' => $isDropService,
+                        'jumlah_koin' => $jumlahKoin,
+                        'koin_cuci_req' => (stripos($nama, 'cuci') !== false && !$isDropService ? 1 : 0),
+                        'koin_kering_req' => ((stripos($nama, 'kering') !== false || stripos($nama, 'extra dry') !== false) && !$isDropService ? 1 : 0),
+                        'satuan' => $satuan,
+                        'durasi' => $durasiStr,
+                        'aktif' => in_array($row['aktif'], [true, 't', 1, '1'], true),
+                        'status' => in_array($row['aktif'], [true, 't', 1, '1'], true) ? 'Aktif' : 'Nonaktif',
+                        'icon' => '',
+                    ];
                 }
-                $seen_names[$nama_key] = true;
-
-                $kategori = 'SELF_SERVICE';
-                $label = 'Self Service (Token)';
-                $satuan = 'putaran';
-
-                if (stripos($nama, 'Drop Off') !== false) {
-                    $kategori = 'DROP_OFF';
-                    $label = 'Drop Off (Tunai)';
-                    $satuan = '7.5 kg';
-                } elseif (stripos($nama, 'Lipat') !== false) {
-                    $kategori = 'DROP_OFF';
-                    $label = 'Drop Off (Tunai)';
-                    $satuan = 'kg';
-                } elseif (stripos($nama, 'sabun') !== false || stripos($nama, 'softener') !== false || stripos($nama, 'kresek') !== false) {
-                    $kategori = 'ADDITIONAL';
-                    $label = 'Additional (Tunai)';
-                    $satuan = 'pcs';
-                } elseif (stripos($nama, 'extra dry') !== false) {
-                    $satuan = '20 menit';
+                if ($services !== []) {
+                    $_SESSION['services'] = $services;
                 }
-
-                $services[] = [
-                    'id' => (int) $row['id_layanan'],
-                    'kategori' => $kategori,
-                    'kategori_label' => $label,
-                    'nama' => $nama,
-                    'deskripsi' => (function ($durasi, $satuan) {
-                        $durasi = trim((string) $durasi);
-                        if ($satuan === '' || $satuan === null) return $durasi;
-                        if ($durasi !== '' && stripos($durasi, $satuan) !== false) return $durasi;
-                        return $durasi !== '' ? "{$durasi} • {$satuan}" : $satuan;
-                    })((string) ($row['durasi'] ?? ''), (string) $satuan),
-                    'tarif' => (int) $row['harga'],
-                    'koin_cuci_req' => (stripos($nama, 'cuci') !== false ? 1 : 0),
-                    'koin_kering_req' => (stripos($nama, 'kering') !== false ? 1 : 0),
-                    'satuan' => $satuan,
-                    'durasi' => (string) ($row['durasi'] ?? ''),
-                    'status' => in_array($row['aktif'], [true, 't', 1, '1'], true) ? 'Aktif' : 'Nonaktif',
-                    'icon' => '',
-                ];
-            }
-            if ($services !== []) {
-                $_SESSION['services'] = $services;
             }
         }
 
@@ -181,66 +250,78 @@ function sync_live_database(): bool
             }
         }
 
-        // 3. Pelanggan & kartu member
-        $memberRows = api_collect_all('pelanggan', 'list', ['limit' => 100]);
-        $members = [];
-        foreach ($memberRows as $row) {
-            $members[] = [
-                'id' => (int) $row['id_pelanggan'],
-                'nama' => (string) $row['nama_pelanggan'],
-                'wa' => (string) $row['no_hp'],
-                'kode_kartu' => (string) ($row['kode_kartu'] ?? ''),
-                'is_member' => in_array($row['is_member'], [true, 't', 1, '1'], true),
-                'tx_count' => (int) ($row['tx_count'] ?? 0),
-                'coin_cuci' => (int) ($row['total_koin'] ?? 0),
-                'coin_kering' => 0,
-                'password' => '',
-            ];
-        }
-        if ($members !== [] || $memberRows === []) {
-            $_SESSION['members'] = $members;
-        }
-
-        // 4. Master shift + roster hari ini
-        $shiftRows = api_collect_all('shift', 'list');
-        $rosterRows = api_collect_all('jadwal-shift', 'list', ['tanggal' => date('Y-m-d')]);
-
-        $rosterByShift = [];
-        foreach ($rosterRows as $r) {
-            $rosterByShift[(int) $r['id_shift']][] = (string) $r['nama_kasir'];
-        }
-
-        if ($shiftRows !== []) {
-            $shifts = [];
-            $seen_shift = [];
-            foreach ($shiftRows as $row) {
-                $nama_shift = (str_starts_with((string) $row['nama_shift'], 'Shift') ? '' : 'Shift ') . $row['nama_shift'];
-                $key = strtolower(trim($nama_shift));
-                if (isset($seen_shift[$key])) {
-                    continue;
-                }
-                $seen_shift[$key] = true;
-
-                $m = substr((string) $row['jam_mulai'], 0, 5);
-                $s = substr((string) $row['jam_selesai'], 0, 5);
-                $roster = $rosterByShift[(int) $row['id_shift']] ?? [];
-
-                $shifts[] = [
-                    'id' => (int) $row['id_shift'],
-                    'nama' => $nama_shift,
-                    'mulai' => $m,
-                    'selesai' => $s,
-                    'jam_tampil' => "$m — $s",
-                    'staff' => implode(', ', $roster),
-                    'staff_list' => array_values($roster),
+        // 3. Pelanggan & kartu member (KHUSUS staf pemilik/kasir — jangan bocor ke pelanggan)
+        if ($isOwner || $isKasir) {
+            $memberRows = api_collect_all('pelanggan', 'list', ['limit' => 100]);
+            $members = [];
+            foreach ($memberRows as $row) {
+                $members[] = [
+                    'id' => (int) $row['id_pelanggan'],
+                    'nama' => (string) $row['nama_pelanggan'],
+                    'wa' => (string) $row['no_hp'],
+                    'kode_kartu' => (string) ($row['kode_kartu'] ?? ''),
+                    'is_member' => in_array($row['is_member'], [true, 't', 1, '1'], true),
+                    'has_account' => in_array($row['has_account'] ?? false, [true, 't', 1, '1'], true),
+                    'tx_count' => (int) ($row['tx_count'] ?? 0),
+                    'coin_cuci' => (int) ($row['total_koin'] ?? 0),
+                    'coin_kering' => 0,
+                    'password' => '',
                 ];
             }
-            if ($shifts !== []) {
-                $_SESSION['shifts'] = $shifts;
+            $_SESSION['members'] = $members;
+        } elseif ($isCustomer) {
+            $_SESSION['members'] = [];
+            $selfResp = api_call('pelanggan-self', 'dashboard', 'GET');
+            if (api_ok($selfResp) && is_array($selfResp['data']['data'] ?? null)) {
+                $selfData = $selfResp['data']['data'];
+                $_SESSION['customer_profile'] = $selfData['pelanggan'] ?? [];
+                $_SESSION['customer_queue'] = $selfData['antrian'] ?? [];
+                $_SESSION['customer_stats'] = $selfData['statistik'] ?? [];
             }
         }
 
-        // 5. Transaksi (pemilik & kasir: semua; pelanggan: miliknya sendiri)
+        // 4. Master shift + roster hari ini (khusus staf)
+        if ($isOwner || $isKasir) {
+            $shiftRows = api_collect_all('shift', 'list');
+            $rosterRows = api_collect_all('jadwal-shift', 'list', ['tanggal' => date('Y-m-d')]);
+
+            $rosterByShift = [];
+            foreach ($rosterRows as $r) {
+                $rosterByShift[(int) $r['id_shift']][] = (string) $r['nama_kasir'];
+            }
+
+            if ($shiftRows !== []) {
+                $shifts = [];
+                $seen_shift = [];
+                foreach ($shiftRows as $row) {
+                    $nama_shift = (str_starts_with((string) $row['nama_shift'], 'Shift') ? '' : 'Shift ') . $row['nama_shift'];
+                    $key = strtolower(trim($nama_shift));
+                    if (isset($seen_shift[$key])) {
+                        continue;
+                    }
+                    $seen_shift[$key] = true;
+
+                    $m = substr((string) $row['jam_mulai'], 0, 5);
+                    $s = substr((string) $row['jam_selesai'], 0, 5);
+                    $roster = $rosterByShift[(int) $row['id_shift']] ?? [];
+
+                    $shifts[] = [
+                        'id' => (int) $row['id_shift'],
+                        'nama' => $nama_shift,
+                        'mulai' => $m,
+                        'selesai' => $s,
+                        'jam_tampil' => "$m — $s",
+                        'staff' => implode(', ', $roster),
+                        'staff_list' => array_values($roster),
+                    ];
+                }
+                if ($shifts !== []) {
+                    $_SESSION['shifts'] = $shifts;
+                }
+            }
+        }
+
+        // 5. Transaksi (pemilik & kasir: sesuai scope backend; pelanggan: miliknya sendiri)
         if ($isOwner || $isKasir || $isCustomer) {
             $txRows = api_collect_all('transaksi', 'list', [
                 'start' => '2000-01-01',
@@ -255,68 +336,7 @@ function sync_live_database(): bool
 
             $txs = [];
             foreach ($txRows as $row) {
-                $layananText = (string) ($row['layanan'] ?? '');
-                $isTrue = static fn($v): bool => ($v === true || $v === 't' || $v === '1' || $v === 1);
-
-                if (stripos($layananText, 'drop off') !== false || stripos($layananText, 'lipat') !== false) {
-                    $kategori_trx = 'DROP_OFF';
-                    $layanan_tipe = 'Drop Off (Tunai)';
-                } elseif (stripos($layananText, 'cuci') !== false || stripos($layananText, 'kering') !== false || stripos($layananText, 'extra') !== false) {
-                    $kategori_trx = 'SELF_SERVICE';
-                    $layanan_tipe = 'Self Service (Token)';
-                } else {
-                    $kategori_trx = 'ADDITIONAL';
-                    $layanan_tipe = 'Additional (Tunai)';
-                }
-
-                $berat = (float) ($row['total_berat'] ?? 0);
-                $waktu = strtotime((string) $row['tanggal_transaksi']);
-
-                // Pisahkan koin cuci & kering dari komposisi layanan.
-                // Paket "Cuci Kering" memakai 1 koin cuci + 1 koin kering per putaran.
-                $totalKoin = (int) ($row['total_koin'] ?? 0);
-                $adaCuci = stripos($layananText, 'cuci') !== false;
-                $adaKering = stripos($layananText, 'kering') !== false;
-                $adaExtraDry = stripos($layananText, 'extra dry') !== false;
-
-                if ($adaCuci && $adaKering) {
-                    $koin_cuci = (int) ceil($totalKoin / 2);
-                    $koin_kering = $totalKoin - $koin_cuci;
-                } elseif ($adaCuci) {
-                    $koin_cuci = $totalKoin;
-                    $koin_kering = 0;
-                } elseif ($adaKering || $adaExtraDry) {
-                    $koin_cuci = 0;
-                    $koin_kering = $totalKoin;
-                } else {
-                    $koin_cuci = $totalKoin;
-                    $koin_kering = 0;
-                }
-
-                $txs[] = [
-                    'id' => (string) ($row['no_invoice'] ?? ''),
-                    'pelanggan' => (string) $row['nama_pelanggan'],
-                    'wa' => (string) ($row['no_hp'] ?? ''),
-                    'kode_kartu' => $cardByWa[(string) ($row['no_hp'] ?? '')] ?? '',
-                    'layanan' => $layananText !== '' ? $layananText : 'Cuci Kering',
-                    'layanan_tipe' => $layanan_tipe,
-                    'kategori' => $kategori_trx,
-                    'kuantitas' => $berat > 0
-                        ? (rtrim(rtrim(number_format($berat, 1, ',', ''), '0'), ',') . ' kg')
-                        : 'item',
-                    'qty_num' => 1,
-                    'total_biaya' => (int) $row['total_bayar'],
-                    'metode' => ucfirst((string) $row['jenis_pembayaran']),
-                    'koin_cuci' => $koin_cuci,
-                    'koin_kering' => $koin_kering,
-                    'total_bayar' => (int) $row['total_bayar'],
-                    'status' => ucfirst((string) ($row['status_pembayaran'] ?: 'lunas')),
-                    'kasir' => (string) $row['nama_kasir'],
-                    'shift' => 'Shift ' . $row['nama_shift'],
-                    'waktu' => date('H:i', $waktu) . ' WIB',
-                    'tanggal' => date('d M Y', $waktu),
-                    'filter_date' => date('Y-m-d', $waktu),
-                ];
+                $txs[] = map_api_transaction_row($row, $cardByWa);
             }
             $_SESSION['transactions'] = $txs;
         }
@@ -334,6 +354,12 @@ function sync_live_database(): bool
             foreach ($recapRows as $row) {
                 $is_active = ($row['status'] === 'aktif' && empty($row['ditutup_pada']));
                 $mulai = strtotime((string) $row['mulai_pada']);
+                $selisihVal = (int) ($row['selisih'] ?? 0);
+                $recapStatus = $is_active ? 'Aktif' : ($selisihVal !== 0 ? 'Selisih' : 'Valid');
+                $totalOmzet = (int) ($row['total_omzet'] ?? 0);
+                $totalSistem = (int) ($row['total_sistem'] ?? 0);
+                $totalCash = (int) ($row['total_cash'] ?? $totalSistem);
+                $totalQris = (int) ($row['total_qris'] ?? max(0, $totalOmzet - $totalCash));
 
                 $recaps[] = [
                     'id' => (int) $row['id_shift_operasional'],
@@ -342,15 +368,21 @@ function sync_live_database(): bool
                     'tanggal' => date('d M Y', $mulai),
                     'trx_count' => (int) $row['jumlah_transaksi'],
                     'total_kg' => (float) $row['total_berat'],
-                    'pendapatan' => (int) $row['total_omzet'],
-                    'koin_cuci' => (int) $row['total_koin'],
-                    'koin_kering' => 0,
-                    'status' => $is_active ? 'Aktif' : 'Valid',
-                    'selisih' => (int) ($row['selisih'] ?? 0),
+                    'pendapatan' => $totalOmzet,
+                    'total_cash' => $totalCash,
+                    'total_qris' => $totalQris,
+                    'koin_cuci' => (int) ($row['total_koin_cuci'] ?? $row['total_koin'] ?? 0),
+                    'koin_kering' => (int) ($row['total_koin_kering'] ?? 0),
+                    'status' => $recapStatus,
+                    'total_sistem' => $totalSistem,
+                    'total_fisik' => $row['total_fisik'] !== null ? (int) $row['total_fisik'] : null,
+                    'selisih' => $selisihVal,
+                    'catatan' => (string) ($row['catatan'] ?? ''),
                 ];
 
                 $presensi[] = [
                     'id' => (int) $row['id_shift_operasional'],
+                    'id_shift' => (int) ($row['id_shift'] ?? 0),
                     'kasir' => (string) $row['nama_kasir'],
                     'shift' => 'Shift ' . $row['nama_shift'],
                     'tanggal' => date('d M Y', $mulai),
@@ -358,10 +390,32 @@ function sync_live_database(): bool
                     'jam_masuk' => date('H:i', $mulai),
                     'jam_keluar' => $row['ditutup_pada'] ? date('H:i', strtotime((string) $row['ditutup_pada'])) : null,
                     'status' => $is_active ? 'Berjalan' : 'Selesai',
+                    'status_kas' => $recapStatus,
+                    'total_omzet' => $totalOmzet,
+                    'total_cash' => $totalCash,
+                    'total_qris' => $totalQris,
+                    'total_sistem' => $totalSistem,
+                    'total_fisik' => $row['total_fisik'] !== null ? (int) $row['total_fisik'] : null,
+                    'selisih' => $row['selisih'] !== null ? (int) $row['selisih'] : null,
+                    'jadwal_mulai' => (string) ($row['jam_mulai_jadwal'] ?? ''),
+                    'menit_terlambat' => (int) ($row['menit_terlambat'] ?? 0),
+                    'terlambat' => !empty($row['terlambat']),
+                    'status_kehadiran' => (string) ($row['status_kehadiran'] ?? 'Tepat Waktu'),
+                    'catatan' => (string) ($row['catatan'] ?? ''),
                 ];
             }
             $_SESSION['shifts_recap'] = $recaps;
             $_SESSION['presensi'] = $presensi;
+        }
+
+        // 7. Pantauan kehadiran & keterlambatan hari ini (khusus pemilik)
+        if ($isOwner) {
+            $attResp = api_call('shift-operasional', 'pantauan-hari-ini', 'GET');
+            if (api_ok($attResp) && is_array($attResp['data']['data'] ?? null)) {
+                $_SESSION['attendance_today'] = $attResp['data']['data'];
+            }
+        } else {
+            $_SESSION['attendance_today'] = [];
         }
 
         return true;
@@ -372,7 +426,97 @@ function sync_live_database(): bool
 }
 
 /**
- * Menyimpan transaksi baru langsung ke Supabase PostgreSQL
+ * Memetakan baris respons API transaksi ke struktur tampilan UI konsisten.
+ */
+function map_api_transaction_row(array $row, array $cardByWa = []): array
+{
+    $layananText = (string) ($row['layanan'] ?? '');
+    $detailItems = decode_detail_items_json($row['detail_items'] ?? []);
+
+    $hasDropOrLipat = is_dropoff_service_name($layananText) || stripos($layananText, 'lipat') !== false;
+    $hasKoinService = false;
+
+    $totalKoin = (int) ($row['total_koin'] ?? 0);
+    if (isset($row['koin_cuci']) || isset($row['koin_kering'])) {
+        $koin_cuci = (int) ($row['koin_cuci'] ?? 0);
+        $koin_kering = (int) ($row['koin_kering'] ?? 0);
+    } else {
+        $adaCuci = stripos($layananText, 'cuci') !== false && !is_dropoff_service_name($layananText);
+        $adaKering = stripos($layananText, 'kering') !== false && !is_dropoff_service_name($layananText);
+        $adaExtraDry = stripos($layananText, 'extra dry') !== false;
+        if ($adaCuci && $adaKering) {
+            $koin_cuci = (int) ceil($totalKoin / 2);
+            $koin_kering = $totalKoin - $koin_cuci;
+        } elseif ($adaCuci) {
+            $koin_cuci = $totalKoin;
+            $koin_kering = 0;
+        } elseif ($adaKering || $adaExtraDry) {
+            $koin_cuci = 0;
+            $koin_kering = $totalKoin;
+        } else {
+            $koin_cuci = $totalKoin;
+            $koin_kering = 0;
+        }
+    }
+
+    if (($koin_cuci + $koin_kering) > 0 || stripos($layananText, 'extra') !== false) {
+        $hasKoinService = true;
+    }
+
+    if ($hasDropOrLipat && $hasKoinService) {
+        $kategori_trx = 'GABUNGAN';
+        $layanan_tipe = 'Gabungan (Koin + Drop Off/Lipat)';
+    } elseif ($hasDropOrLipat) {
+        $kategori_trx = 'DROP_OFF';
+        $layanan_tipe = 'Drop Off & Lipat';
+    } elseif ($hasKoinService || stripos($layananText, 'cuci') !== false || stripos($layananText, 'kering') !== false) {
+        $kategori_trx = 'SELF_SERVICE';
+        $layanan_tipe = 'Self Service (Koin Mesin)';
+    } else {
+        $kategori_trx = 'ADDITIONAL';
+        $layanan_tipe = 'Additional / Retail';
+    }
+
+    $berat = (float) ($row['total_berat'] ?? 0);
+    $waktu = strtotime((string) ($row['tanggal_transaksi'] ?? 'now'));
+    $jenisPembayaran = strtolower((string) ($row['jenis_pembayaran'] ?? 'cash'));
+    $metodeLabel = $jenisPembayaran === 'qris' ? 'QRIS' : 'Cash';
+    $noHp = (string) ($row['no_hp'] ?? '');
+
+    return [
+        'id_transaksi' => (int) ($row['id_transaksi'] ?? 0),
+        'id' => (string) ($row['no_invoice'] ?? ''),
+        'pelanggan' => (string) ($row['nama_pelanggan'] ?? ''),
+        'wa' => $noHp,
+        'kode_kartu' => (string) ($row['kode_kartu'] ?? ($cardByWa[$noHp] ?? '')),
+        'layanan' => $layananText !== '' ? $layananText : 'Cuci Kering',
+        'layanan_tipe' => $layanan_tipe,
+        'kategori' => $kategori_trx,
+        'kuantitas' => format_order_qty_label($detailItems, $berat),
+        'detail_items' => $detailItems,
+        'berat' => $berat,
+        'qty_num' => $berat > 0 ? ($berat / 7.5) : 0,
+        'total_biaya' => (int) ($row['total_bayar'] ?? 0),
+        'jenis_pembayaran' => $jenisPembayaran,
+        'metode' => $metodeLabel,
+        'jumlah_dibayar' => (int) ($row['jumlah_dibayar'] ?? ($row['total_bayar'] ?? 0)),
+        'uang_kembalian' => (int) ($row['uang_kembalian'] ?? 0),
+        'sisa_bayar' => (int) ($row['sisa_bayar'] ?? 0),
+        'koin_cuci' => $koin_cuci,
+        'koin_kering' => $koin_kering,
+        'total_bayar' => (int) ($row['total_bayar'] ?? 0),
+        'status' => ucfirst((string) (($row['status_pembayaran'] ?? '') ?: 'lunas')),
+        'status_pengerjaan' => (string) ($row['status_pengerjaan'] ?? 'antri'),
+        'kasir' => (string) ($row['nama_kasir'] ?? ''),
+        'shift' => 'Shift ' . ($row['nama_shift'] ?? ''),
+        'waktu' => date('H:i', $waktu) . ' WIB',
+        'tanggal' => date('d M Y', $waktu),
+        'filter_date' => date('Y-m-d', $waktu),
+    ];
+}
+
+/**
+ * Menyimpan transaksi baru melalui controller backend.
  */
 function db_save_transaction(array $data): ?string
 {
@@ -381,25 +525,23 @@ function db_save_transaction(array $data): ?string
         return null;
     }
 
-    // Susun detail sesuai kontrak backend: layanan berbasis berat kirim 'berat',
-    // layanan satuan (sabun/softener/kresek) kirim 'jumlah'.
     $details = [];
-    $mode = $data['pricing_mode'] ?? 'unit';
-
-    if ($mode === 'unit') {
-        // Layanan satuan (Extra Spin / Extra Dry): kirim juga berat setara
-        // supaya backend menghitung jumlah putaran = qty.
-        $unitQty = max(1, (int) ($data['qty'] ?? 1));
-        $details[] = [
-            'id_layanan' => (int) ($data['service_id'] ?? 1),
-            'jumlah' => $unitQty,
-            'berat' => 7.5 * $unitQty,
-        ];
+    if (!empty($data['items']) && is_array($data['items'])) {
+        $details = $data['items'];
     } else {
-        $details[] = [
-            'id_layanan' => (int) ($data['service_id'] ?? 1),
-            'berat' => (float) ($data['berat'] ?? 7.5),
-        ];
+        $mode = $data['pricing_mode'] ?? 'unit';
+        if ($mode === 'unit') {
+            $unitQty = max(1, (int) ($data['qty'] ?? 1));
+            $details[] = [
+                'id_layanan' => (int) ($data['service_id'] ?? 1),
+                'jumlah' => $unitQty,
+            ];
+        } else {
+            $details[] = [
+                'id_layanan' => (int) ($data['service_id'] ?? 1),
+                'berat' => (float) ($data['berat'] ?? 7.0),
+            ];
+        }
     }
 
     foreach (($data['addons'] ?? []) as $addon) {
@@ -409,12 +551,20 @@ function db_save_transaction(array $data): ?string
         ];
     }
 
+    $paymentMethod = strtolower(trim((string) ($data['metode'] ?? 'cash')));
+    if (!in_array($paymentMethod, ['cash', 'qris'], true)) {
+        $paymentMethod = 'cash';
+    }
+    $paidAmount = isset($data['jumlah_dibayar'])
+        ? (int) $data['jumlah_dibayar']
+        : (int) ($data['total_bayar'] ?? 0);
+
     $response = api_call('transaksi', 'create', 'POST', [], [
         'nama_pelanggan' => (string) ($data['nama'] ?? ''),
         'no_hp' => (string) ($data['wa'] ?? ''),
         'detail_transaksi' => $details,
-        'jenis_pembayaran' => 'cash',
-        'jumlah_dibayar' => (int) ($data['total_bayar'] ?? 0),
+        'jenis_pembayaran' => $paymentMethod,
+        'jumlah_dibayar' => $paidAmount,
     ]);
 
     if (!api_ok($response)) {
@@ -422,13 +572,14 @@ function db_save_transaction(array $data): ?string
         return null;
     }
 
-    sync_live_database();
+    $GLOBALS['kino_last_tx_data'] = $response['data']['data'] ?? null;
+    sync_live_database(true);
 
     return (string) ($response['data']['data']['no_invoice'] ?? '');
 }
 
 /**
- * Mendaftarkan pelanggan baru langsung ke Supabase PostgreSQL
+ * Mendaftarkan pelanggan baru melalui controller backend.
  */
 function db_save_member(string $nama, string $wa, ?string $password = null): ?array
 {
@@ -447,31 +598,27 @@ function db_save_member(string $nama, string $wa, ?string $password = null): ?ar
         return null;
     }
 
-    sync_live_database();
+    $created = $response['data']['data'] ?? [];
+    sync_live_database(true);
 
-    // kode_kartu dibuat oleh trigger database, jadi ambil dari data yang baru disinkronkan
     $member = null;
     foreach ($_SESSION['members'] ?? [] as $m) {
-        if ((string) ($m['wa'] ?? '') === $wa) {
+        if ((int) ($m['id'] ?? 0) === (int) ($created['id_pelanggan'] ?? 0) || (string) ($m['wa'] ?? '') === $wa) {
             $member = $m;
             break;
         }
     }
 
     return [
-        'id' => (int) ($member['id'] ?? 0),
-        'nama' => (string) ($member['nama'] ?? $nama),
-        'wa' => (string) ($member['wa'] ?? $wa),
-        'kode_kartu' => (string) ($member['kode_kartu'] ?? ''),
+        'id' => (int) ($created['id_pelanggan'] ?? $member['id'] ?? 0),
+        'nama' => (string) ($created['nama_pelanggan'] ?? $member['nama'] ?? $nama),
+        'wa' => (string) ($created['no_hp'] ?? $member['wa'] ?? $wa),
+        'kode_kartu' => (string) ($created['kode_kartu'] ?? $member['kode_kartu'] ?? ''),
     ];
 }
 
 /**
- * Mulai shift kasir & simpan presensi ke Supabase
- */
-/**
  * Ambil shift operasional yang sedang AKTIF milik kasir tertentu.
- * Sumber kebenaran tunggal: tabel shift_operasional di Supabase.
  */
 function db_active_shift(string $kasir_name = ''): ?array
 {
@@ -486,8 +633,8 @@ function db_active_shift(string $kasir_name = ''): ?array
         return null;
     }
 
-    // Shift yang melewati jam selesai (mis. lupa ditutup kemarin) ditutup otomatis
-    // supaya tidak nyangkut sebagai "Berjalan" dan tidak memblokir presensi baru.
+    // Shift yang masih berjalan di hari yang sama TIDAK ditutup paksa:
+    // kasir mungkin masih melayani pelanggan melewati jam selesai.
     $mulaiTs = strtotime((string) ($row['mulai_pada'] ?? ''));
     $jamSelesai = (string) ($row['jam_selesai'] ?? '');
     if ($mulaiTs && $jamSelesai !== '') {
@@ -495,11 +642,15 @@ function db_active_shift(string $kasir_name = ''): ?array
         if ($batas !== false && $batas <= $mulaiTs) {
             $batas += 86400;
         }
-        if ($batas !== false && time() > $batas + 600) {
+        $mulaiTanggal = date('Y-m-d', $mulaiTs);
+        $lewatHari = $mulaiTanggal < date('Y-m-d');
+
+        if ($batas !== false && $lewatHari && time() > $batas + 7200) {
             api_call('shift-operasional', 'close', 'POST', [], [
                 'total_fisik' => 0,
-                'catatan' => 'Auto-tutup: shift tidak ditutup sampai jam selesai',
+                'catatan' => 'Auto-tutup: shift hari sebelumnya tidak ditutup',
             ]);
+            sync_live_database(true);
 
             return null;
         }
@@ -517,30 +668,69 @@ function db_active_shift(string $kasir_name = ''): ?array
         'total_cash' => (int) ($row['total_cash'] ?? 0),
         'total_qris' => (int) ($row['total_qris'] ?? 0),
         'total_berat' => (float) ($row['total_berat'] ?? 0),
+        'total_koin' => (int) ($row['total_koin'] ?? 0),
+        'total_koin_cuci' => (int) ($row['total_koin_cuci'] ?? 0),
+        'total_koin_kering' => (int) ($row['total_koin_kering'] ?? 0),
     ];
 }
 
-function db_start_shift(string $kasir_name, int $shift_id = 2): bool
+/**
+ * Apakah kasir ini sudah menyelesaikan shift yang sedang berlangsung hari ini?
+ * Memeriksa per shift (jika $shift_id diberikan) agar kasir double-shift tidak terkunci.
+ */
+function db_kasir_closed_today(string $kasir_name, int $shift_id = 0): bool
 {
-    $response = api_call('shift-operasional', 'open', 'POST', [], [
-        'id_shift' => $shift_id,
-    ]);
+    foreach (db_shift_roster_cache()['rows'] as $row) {
+        $nama = trim((string) ($row['nama_kasir'] ?? ''));
+        $status = strtolower((string) ($row['status'] ?? ''));
+        $rowShiftId = (int) ($row['id_shift'] ?? 0);
+
+        if ($shift_id > 0 && $rowShiftId > 0 && $rowShiftId !== $shift_id) {
+            continue;
+        }
+        if ($nama !== '' && strcasecmp($nama, trim($kasir_name)) === 0 && $status === 'selesai') {
+            return true;
+        }
+    }
+
+    foreach ($_SESSION['presensi'] ?? [] as $p) {
+        $pShiftId = (int) ($p['id_shift'] ?? 0);
+        if ($shift_id > 0 && $pShiftId > 0 && $pShiftId !== $shift_id) {
+            continue;
+        }
+        if (
+            strcasecmp(trim((string) ($p['kasir'] ?? '')), trim($kasir_name)) === 0
+            && ($p['filter_date'] ?? '') === date('Y-m-d')
+            && ($p['status'] ?? '') === 'Selesai'
+        ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function db_start_shift(string $kasir_name, int $shift_id = 2, string $catatan = ''): bool
+{
+    $payload = ['id_shift' => $shift_id];
+    if (trim($catatan) !== '') {
+        $payload['catatan'] = trim($catatan);
+    }
+
+    $response = api_call('shift-operasional', 'open', 'POST', [], $payload);
 
     if (!api_ok($response)) {
         $GLOBALS['shift_start_error'] = api_error_message($response);
         return false;
     }
 
-    sync_live_database();
+    sync_live_database(true);
 
     return true;
 }
 
 /**
- * Tutup shift kasir & audit selisih kas fisik di Supabase.
- * Hanya menutup shift milik kasir yang bersangkutan.
- * Tidak ada fallback lintas-kasir: kasir tidak bisa menutup shift orang lain
- * atau "menutup" shift yang tidak pernah ia buka.
+ * Tutup shift kasir & audit selisih kas fisik.
  */
 function db_close_shift(string $kasir_name, int $total_fisik = 0, int $selisih = 0, string $catatan = ''): bool
 {
@@ -556,7 +746,7 @@ function db_close_shift(string $kasir_name, int $total_fisik = 0, int $selisih =
         return false;
     }
 
-    sync_live_database();
+    sync_live_database(true);
 
     return true;
 }
@@ -566,9 +756,6 @@ function format_rupiah(int $angka): string
     return 'Rp ' . number_format($angka, 0, ',', '.');
 }
 
-/**
- * Cache roster shift hari ini (diambil dari endpoint jadwal-shift).
- */
 function db_shift_roster_cache(): array
 {
     if (!isset($GLOBALS['kino_shift_roster_snapshot'])) {
@@ -587,9 +774,6 @@ function db_shift_roster_flush(): void
     unset($GLOBALS['kino_shift_roster_snapshot']);
 }
 
-/**
- * Kunci roster ternormalisasi: buang prefix "Shift" dan spasi, lowercase.
- */
 function shift_roster_key(string $name): string
 {
     $n = strtolower(trim($name));
@@ -598,17 +782,11 @@ function shift_roster_key(string $name): string
     return preg_replace('/\s+/', ' ', $n);
 }
 
-/**
- * Backend sudah memetakan ke id kanonik saat menyimpan roster.
- */
 function db_shift_canonical_id(int $shift_id): int
 {
     return $shift_id;
 }
 
-/**
- * Simpan roster kasir untuk sebuah shift lewat endpoint backend.
- */
 function db_save_shift_roster(int $shift_id, array $kasir_ids): bool
 {
     $response = api_call('jadwal-shift', 'save', 'POST', [], [
@@ -628,10 +806,6 @@ function db_save_shift_roster(int $shift_id, array $kasir_ids): bool
     return true;
 }
 
-/**
- * Nama kasir yang dijadwalkan pada satu shift hari ini.
- * null = tidak ada kasir pada shift tersebut.
- */
 function db_shift_roster(int $shift_id): ?array
 {
     $names = [];
@@ -645,15 +819,10 @@ function db_shift_roster(int $shift_id): ?array
     return $names === [] ? null : $names;
 }
 
-/**
- * Apakah Pemilik sudah pernah mengatur roster hari ini?
- * Membedakan "belum diatur" (izinkan presensi) vs "sengaja dikosongkan" (tolak).
- */
 function db_roster_configured(): bool
 {
     return (bool) db_shift_roster_cache()['configured'];
 }
-
 
 function kasir_shift_assignment(string $kasir_name, array $shift): array
 {
@@ -661,8 +830,6 @@ function kasir_shift_assignment(string $kasir_name, array $shift): array
     $shift_label = (string) ($shift['nama'] ?? 'shift ini');
     $roster = db_shift_roster($shift_id);
 
-    // Roster hari ini wajib ada. Tanpa jadwal, kasir tidak boleh presensi
-    // supaya tidak ada yang "nebeng" shift orang lain.
     if ($roster === null) {
         if (!db_roster_configured()) {
             return [
@@ -696,7 +863,6 @@ function get_active_kasir_shift(string $kasir_name): array
 {
     $all_shifts = $_SESSION['shifts'] ?? [];
 
-    // Pastikan master shift sudah dimuat dari backend sebelum menentukan shift.
     if (empty($all_shifts)) {
         sync_live_database();
         $all_shifts = $_SESSION['shifts'] ?? [];
@@ -715,8 +881,7 @@ function get_active_kasir_shift(string $kasir_name): array
 
     $now = date('H:i');
 
-    // Shift ditentukan murni oleh jam berjalan; roster hanya menentukan
-    // siapa yang boleh presensi pada shift tersebut.
+    $cocok = [];
     foreach ($all_shifts as $s) {
         $start = (string) ($s['mulai'] ?? '');
         $end = (string) ($s['selesai'] ?? '');
@@ -729,27 +894,66 @@ function get_active_kasir_shift(string $kasir_name): array
             : ($now >= $start || $now < $end);
 
         if ($isActive) {
-            return $s;
+            $cocok[] = $s;
         }
     }
 
-    // Tidak ada jendela yang cocok (mis. jam shift tidak lengkap): pakai shift pertama.
+    if (count($cocok) > 1) {
+        foreach ($cocok as $s) {
+            $roster = db_shift_roster((int) ($s['id'] ?? 0)) ?? [];
+            foreach ($roster as $nama) {
+                if ($nama !== '' && (stripos($nama, $kasir_name) !== false || stripos($kasir_name, $nama) !== false)) {
+                    return $s;
+                }
+            }
+        }
+    }
+
+    if ($cocok !== []) {
+        return $cocok[0];
+    }
+
     return $all_shifts[0];
 }
 
 /**
- * Validasi hak akses pengguna & status akun di Supabase
+ * Mengambil rekap Drop Off harian dikelompokkan per kasir dan shift.
  */
+function db_rekap_dropoff_harian(string $tanggal = '', string $shiftId = '', string $scope = ''): array
+{
+    $params = [];
+    if ($tanggal !== '') {
+        $params['tanggal'] = $tanggal;
+    }
+    if ($shiftId !== '') {
+        $params['shift'] = $shiftId;
+    }
+    if ($scope !== '') {
+        $params['scope'] = $scope;
+    }
+
+    $resp = api_call('rekap', 'dropoff-harian', 'GET', $params);
+    if (!api_ok($resp) || !is_array($resp['data']['data'] ?? null)) {
+        return [
+            'tanggal' => $tanggal !== '' ? $tanggal : date('Y-m-d'),
+            'tanggal_dd_mm' => date('d/m', strtotime($tanggal !== '' ? $tanggal : 'now')),
+            'scope' => $scope,
+            'active_shift' => null,
+            'summary' => ['total_kasir' => 0, 'total_order' => 0, 'total_load' => 0, 'total_omzet' => null],
+            'groups' => [],
+            'error' => api_error_message($resp),
+        ];
+    }
+
+    return $resp['data']['data'];
+}
+
 function check_auth_guard(string $role): void
 {
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
+    require_once __DIR__ . '/../backend/middleware/session.php';
 
     $sess_role = (string) ($_SESSION['role'] ?? '');
 
-    // Sesi staf diisi oleh endpoint auth.login (user_id + role),
-    // sesi pelanggan memakai customer_id.
     $is_staff = in_array($role, ['kasir', 'pemilik'], true);
     $authenticated = $is_staff
         ? (!empty($_SESSION['user_id']) && $sess_role === $role)

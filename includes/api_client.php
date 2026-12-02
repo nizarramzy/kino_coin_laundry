@@ -77,8 +77,7 @@ function api_call(string $module, string $action, string $method = 'GET', array 
         $status  = $e->status;
         $payload = $e->payload;
     } catch (Throwable $e) {
-        $status  = 500;
-        $payload = ['error' => $e->getMessage()];
+        [$status, $payload] = map_api_exception($e);
     } finally {
         $GLOBALS['kino_api_inproc'] = $prevInproc;
         $GLOBALS['kino_api_body']   = $prevBody;

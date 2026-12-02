@@ -35,14 +35,15 @@ $shift_time_label = $active_shift['jam_tampil'] ?? '14:00 — 20:00';
     <link rel="stylesheet" href="../assets/css/style.css">
     <script>
         window.__LIVE_SERVICES = <?= json_encode($_SESSION['services'] ?? []) ?>;
-        window.__LIVE_MEMBERS = <?= json_encode($_SESSION['members'] ?? []) ?>;
+        window.__LIVE_MEMBERS = <?= json_encode($app_role === 'pelanggan' ? [] : ($_SESSION['members'] ?? [])) ?>;
         window.__LIVE_TRANSACTIONS = <?= json_encode($_SESSION['transactions'] ?? []) ?>;
-        window.__LIVE_PRESENSI = <?= json_encode($_SESSION['presensi'] ?? []) ?>;
+        window.__LIVE_PRESENSI = <?= json_encode($app_role === 'pelanggan' ? [] : ($_SESSION['presensi'] ?? [])) ?>;
         window.__MOCK_SERVICES = window.__LIVE_SERVICES;
         window.__MOCK_MEMBERS = window.__LIVE_MEMBERS;
         window.__MOCK_TRANSACTIONS = window.__LIVE_TRANSACTIONS;
         window.__MOCK_PRESENSI = window.__LIVE_PRESENSI;
-        window.__CSRF_TOKEN = "<?= htmlspecialchars($_SESSION['csrf'] ?? '') ?>";
+        window.__COIN_RATES = <?= json_encode(koin_unit_rates()) ?>;
+        window.__CSRF_TOKEN = "<?= htmlspecialchars($_SESSION['csrf'] ?? '', ENT_QUOTES, 'UTF-8') ?>";
     </script>
 </head>
 <body>
@@ -78,7 +79,7 @@ $shift_time_label = $active_shift['jam_tampil'] ?? '14:00 — 20:00';
                         <a href="javascript:void(0)" onclick="openModal('modalLogoutConfirm')" title="Keluar" style="color: rgba(255,255,255,0.7); display: flex; align-items: center;">
                             <?= get_icon('keluar', 20, '#ffffff') ?>
                         </a>
-                        <div class="header-avatar blue-avatar">A</div>
+                        <div class="header-avatar blue-avatar"><?= htmlspecialchars($user_avatar ?: 'P') ?></div>
                     </div>
                 </div>
             </header>

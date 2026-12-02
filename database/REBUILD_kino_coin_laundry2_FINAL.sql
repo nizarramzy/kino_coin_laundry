@@ -18,6 +18,7 @@ DROP VIEW IF EXISTS public.v_rekap_shift_operasional CASCADE;
 DROP FUNCTION IF EXISTS public.sp_tutup_shift_kasir(BIGINT, BIGINT, TEXT) CASCADE;
 DROP FUNCTION IF EXISTS public.fn_auto_kode_kartu_pelanggan() CASCADE;
 DROP TABLE IF EXISTS public.akses_pelanggan CASCADE;
+DROP TABLE IF EXISTS public.password_reset_otp CASCADE;
 DROP TABLE IF EXISTS public.detail_transaksi CASCADE;
 DROP TABLE IF EXISTS public.transaksi CASCADE;
 DROP TABLE IF EXISTS public.shift_operasional CASCADE;
@@ -46,6 +47,15 @@ CREATE TABLE public.pelanggan (
     kode_kartu     VARCHAR(64) UNIQUE,
     dibuat_pada    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT ck_pelanggan_no_hp_format CHECK (no_hp ~ '^\+?[0-9]{9,15}$')
+);
+
+CREATE TABLE public.password_reset_otp (
+    id_pelanggan INTEGER PRIMARY KEY
+        REFERENCES public.pelanggan(id_pelanggan) ON DELETE CASCADE,
+    otp_hash VARCHAR(255) NOT NULL,
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMPTZ NOT NULL,
+    attempts SMALLINT NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5)
 );
 
 -- 5. Tabel Katalog Layanan
@@ -81,7 +91,7 @@ CREATE TABLE public.jadwal_shift (
                 CHECK (status IN ('dijadwalkan', 'dimulai', 'selesai', 'dibatalkan')),
     dibuat_oleh INTEGER NOT NULL REFERENCES public.pengguna(id_pengguna),
     dibuat_pada TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_jadwal_shift_kasir_tanggal UNIQUE (id_kasir, tanggal)
+    CONSTRAINT uq_jadwal_shift_kasir_shift_tanggal UNIQUE (id_kasir, id_shift, tanggal)
 );
 
 -- 8. Tabel Shift Operasional Aktif Kasir
@@ -177,7 +187,7 @@ VALUES
     ('Cuci Kering',          16000, 7.50, 2, '1 hari', TRUE),
     ('Extra Spin',            4000, 7.50, 1, '15 menit', TRUE),
     ('Extra Dry',             5000, NULL, 1, '20 menit', TRUE),
-    ('Cuci Kering Drop Off', 20000, 7.50, 0, '1 hari', TRUE),
+    ('Cuci Kering Drop Off', 20000, 7.00, 0, '1 hari', TRUE),
     ('Lipat',                 1500, NULL, 0, '1 hari', TRUE),
     ('Sabun',                 1500, NULL, 0, 'Langsung', TRUE),
     ('Softener',              1500, NULL, 0, 'Langsung', TRUE),

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../includes/helpers.php';
+
 use PgSql\Connection;
 
 abstract class BaseModel
@@ -13,18 +15,10 @@ abstract class BaseModel
         $this->conn = $conn;
     }
 
-    /** Jalankan query dan lempar exception jika gagal. */
+    /** Jalankan query dan lempar DatabaseException dengan SQLSTATE jika gagal. */
     protected function run(string $sql, array $params = []): \PgSql\Result
     {
-        $result = $params === []
-            ? @pg_query($this->conn, $sql)
-            : @pg_query_params($this->conn, $sql, $params);
-
-        if ($result === false) {
-            throw new RuntimeException('Query gagal: ' . pg_last_error($this->conn));
-        }
-
-        return $result;
+        return pg_exec_checked($this->conn, $sql, $params);
     }
 
     /** @return array<int, array<string, mixed>> */

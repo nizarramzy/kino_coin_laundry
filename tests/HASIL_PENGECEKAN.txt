@@ -1,2 +1,3 @@
-Semua 22 file PHP lulus php -l.
-Belum ada pengujian integrasi PostgreSQL karena tidak tersedia kredensial/database pengguna.
+Seluruh 57 file PHP lulus php -l dan 69 pemeriksaan unit/regresi di tests/run_tests.php lulus (0 gagal).
+File JavaScript assets/js/app.js dan assets/js/api.js lulus node --check.
+Migrasi berat_standar = 7.00 pada layanan Cuci Kering Drop Off dan verifikasi query read-only ke Supabase lulus tanpa error.

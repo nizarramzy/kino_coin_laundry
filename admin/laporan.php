@@ -96,9 +96,14 @@ foreach ($all_session_txs as $t) {
         <h2 style="font-size: 16px; font-weight: 800;">Laporan Transaksi</h2>
         <span style="font-size: 11px; color: var(--text-muted);">Audit keuangan &amp; volume shift</span>
     </div>
-    <button type="button" class="btn btn-outline" style="width: auto; padding: 6px 12px; font-size: 12px;" onclick="exportLaporanTransactionsCSV()">
-        <?= get_icon('export', 14) ?> Export
-    </button>
+    <div style="display: flex; gap: 6px;">
+        <a href="dropoff-harian.php" class="btn btn-outline" style="width: auto; padding: 6px 12px; font-size: 12px;">
+            Drop Off Harian
+        </a>
+        <button type="button" class="btn btn-outline" style="width: auto; padding: 6px 12px; font-size: 12px;" onclick="exportLaporanTransactionsCSV()">
+            <?= get_icon('export', 14) ?> Export
+        </button>
+    </div>
 </div>
 
 <!-- Filter Periode (Client-side instant switch, ZERO page jump) -->
@@ -132,9 +137,13 @@ foreach ($all_session_txs as $t) {
 <!-- Main Omset Summary & Dynamic Animated Chart -->
 <div id="laporanMainCard" class="card">
     <div id="laporanPeriodeTitle" style="font-size: 11px; color: var(--text-muted); font-weight: 700; letter-spacing: 0.5px;">TOTAL OMSET (HARI INI)</div>
-    <div style="font-size: 24px; font-weight: 900; color: var(--primary-dark); margin: 4px 0 14px 0; display: flex; align-items: baseline; gap: 8px;">
+    <div style="font-size: 24px; font-weight: 900; color: var(--primary-dark); margin: 4px 0 6px 0; display: flex; align-items: baseline; gap: 8px;">
         <span id="laporanTotalOmset" style="transition: color 0.3s;"><?= format_rupiah($today_real_omset) ?></span>
         <span id="laporanTxCount" style="font-size: 12px; font-weight: normal; color: var(--text-muted);">(<?= $today_tx_count ?> transaksi)</span>
+    </div>
+    <div id="laporanMethodBreakdown" style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 14px; display:flex; gap:14px; flex-wrap:wrap;">
+        <span>Cash: <strong id="laporanCashTotal">Rp 0</strong></span>
+        <span>QRIS: <strong id="laporanQrisTotal">Rp 0</strong></span>
     </div>
 
     <!-- Dynamic 7-Day / Custom Bar Chart -->
@@ -172,7 +181,7 @@ window.__LIVE_TX = <?= json_encode(array_values($all_session_txs)) ?>;
 window.__TODAY_KEY = "<?= $today_key ?>";
 
 const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-let currentActiveFilter = '<?= htmlspecialchars($periode) ?>';
+let currentActiveFilter = <?= json_encode($periode, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
 
 function ymd(d) {
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -211,7 +220,7 @@ function buildDays(startDate, endDate) {
     const days = [];
     let cur = new Date(startDate.getTime());
     let guard = 0;
-    while (cur <= endDate && guard < 62) {
+    while (cur <= endDate && guard < 366) {
         const key = ymd(cur);
         const bucket = map[key] || { omset: 0, count: 0, txs: [] };
         days.push({
@@ -225,6 +234,9 @@ function buildDays(startDate, endDate) {
         });
         cur = shiftDays(cur, 1);
         guard++;
+    }
+    if (cur <= endDate && typeof showToast === 'function') {
+        showToast('Rentang tampilan dibatasi maksimal 366 hari.', 'error');
     }
     return days;
 }
@@ -313,8 +325,13 @@ function applyCustomDateFilter() {
 function collectTx(days) {
     let out = [];
     days.forEach(d => { out = out.concat(d.txs || []); });
-    // urutkan terbaru dulu
-    return out.slice().reverse();
+    // urutkan terbaru dulu baik antar-hari maupun dalam hari yang sama
+    return out.slice().sort((a, b) => {
+        const dateA = String(a.filter_date || a.date || '');
+        const dateB = String(b.filter_date || b.date || '');
+        if (dateA !== dateB) return dateB.localeCompare(dateA);
+        return Number(b.id_transaksi || 0) - Number(a.id_transaksi || 0);
+    });
 }
 function sumOmset(days) {
     return days.reduce((a, d) => a + d.omset, 0);
@@ -353,6 +370,21 @@ function renderLaporanView(days, txList, titleText, totalOmset, subtitleText, pe
     document.getElementById('laporanTotalOmset').textContent = formatRupiahJS(totalOmset);
     document.getElementById('laporanTxCount').textContent = '(' + txList.length + ' transaksi)';
     document.getElementById('chartSubTitle').textContent = subtitleText;
+
+    let cashSum = 0;
+    let qrisSum = 0;
+    txList.forEach(t => {
+        const val = Number(t.total_bayar ?? t.total_biaya ?? 0);
+        if (String(t.jenis_pembayaran || t.metode || '').toLowerCase() === 'qris') {
+            qrisSum += val;
+        } else {
+            cashSum += val;
+        }
+    });
+    const cashEl = document.getElementById('laporanCashTotal');
+    const qrisEl = document.getElementById('laporanQrisTotal');
+    if (cashEl) cashEl.textContent = formatRupiahJS(cashSum);
+    if (qrisEl) qrisEl.textContent = formatRupiahJS(qrisSum);
 
     // ---- Chart bars ----
     const bars = document.getElementById('chartBarsContainer');
@@ -418,14 +450,21 @@ function renderLaporanView(days, txList, titleText, totalOmset, subtitleText, pe
     txList.forEach(t => {
         const item = document.createElement('div');
         item.style.cssText = 'background:#f8fafc;border:1px solid var(--border);border-radius:var(--radius-md);padding:10px 12px;margin-bottom:8px;';
+        const metode = String(t.metode || 'Cash');
+        const metodeClass = metode.toLowerCase() === 'qris' ? 'badge-token' : 'badge-tunai';
+        const totalKoin = Number(t.koin_cuci || 0) + Number(t.koin_kering || 0);
+        const koinTag = totalKoin > 0 ? ' • ' + totalKoin + ' koin' : '';
         item.innerHTML =
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">' +
                 '<strong style="font-size:13px;color:var(--text-main);">' + esc(t.id) + ' • ' + esc(t.pelanggan) + '</strong>' +
-                '<span class="badge badge-lunas">' + esc(t.status || 'Lunas') + '</span>' +
+                '<div style="display:flex;gap:6px;align-items:center;">' +
+                    '<span class="badge ' + metodeClass + '">' + esc(metode) + '</span>' +
+                    '<span class="badge badge-lunas">' + esc(t.status || 'Lunas') + '</span>' +
+                '</div>' +
             '</div>' +
-            '<div style="font-size:11px;color:var(--text-muted);display:flex;justify-content:space-between;">' +
-                '<span>' + esc(t.layanan) + ' (Kasir ' + esc(t.kasir) + ') • ' + esc(t.tanggal) + ' ' + esc(t.waktu) + '</span>' +
-                '<strong style="color:var(--primary);">' + formatRupiahJS(t.total_bayar ?? t.total_biaya ?? 0) + '</strong>' +
+            '<div style="font-size:11px;color:var(--text-muted);display:flex;justify-content:space-between;gap:8px;">' +
+                '<span>' + esc(t.layanan) + ' • ' + esc(t.kuantitas) + koinTag + ' (Kasir ' + esc(t.kasir) + ') • ' + esc(t.tanggal) + ' ' + esc(t.waktu) + '</span>' +
+                '<strong style="color:var(--primary);white-space:nowrap;">' + formatRupiahJS(t.total_bayar ?? t.total_biaya ?? 0) + '</strong>' +
             '</div>';
         list.appendChild(item);
     });

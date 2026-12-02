@@ -7,41 +7,44 @@ require_once __DIR__ . '/../includes/data.php';
 $reg_error = '';
 $wa_invalid = false;
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    $nama = trim($_POST['nama'] ?? '');
-    $wa = trim($_POST['wa'] ?? '');
-    $pass = $_POST['password'] ?? '';
-    $confirm = $_POST['confirm_password'] ?? '';
-
-    if (empty($nama) || empty($wa) || empty($pass)) {
-        $reg_error = 'Seluruh kolom pendaftaran wajib diisi.';
-    } elseif (!preg_match('/^[0-9]+$/', $wa)) {
-        $wa_invalid = true;
-        $reg_error = 'Nomor WhatsApp hanya boleh berisi angka.';
-    } elseif (strlen($wa) < 10 || strlen($wa) > 15) {
-        $wa_invalid = true;
-        $reg_error = 'Nomor WhatsApp tidak valid (minimal 10 digit, maksimal 15 digit).';
-    } elseif ($pass !== $confirm) {
-        $reg_error = 'Konfirmasi password tidak cocok. Silakan ulangi.';
+    if (!verify_form_csrf()) {
+        $reg_error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.';
     } else {
-        // Daftar lewat backend: sekaligus set password untuk pelanggan lama
-        // yang sebelumnya didaftarkan kasir tanpa password.
-        $response = api_call('auth', 'register', 'POST', [], [
-            'nama_pelanggan' => $nama,
-            'no_hp' => $wa,
-            'password' => $pass,
-        ]);
+        $nama = trim((string) ($_POST['nama'] ?? ''));
+        $wa = preg_replace('/[\s()-]+/', '', trim((string) ($_POST['wa'] ?? '')));
+        $pass = (string) ($_POST['password'] ?? '');
+        $confirm = (string) ($_POST['confirm_password'] ?? '');
 
-        if (!api_ok($response)) {
-            $reg_error = api_error_message($response);
+        if (empty($nama) || empty($wa) || empty($pass)) {
+            $reg_error = 'Seluruh kolom pendaftaran wajib diisi.';
+        } elseif (!preg_match('/^\+?[0-9]{9,15}$/', $wa)) {
+            $wa_invalid = true;
+            $reg_error = 'Nomor WhatsApp tidak valid (9-15 digit angka).';
+        } elseif (strlen($pass) < 8 || strlen($pass) > 72) {
+            $reg_error = 'Password harus 8 sampai 72 karakter.';
+        } elseif ($pass !== $confirm) {
+            $reg_error = 'Konfirmasi password tidak cocok. Silakan ulangi.';
         } else {
-            $created = $response['data']['user'] ?? [];
-            $_SESSION['customer_id'] = (int) ($created['id'] ?? 0);
-            $_SESSION['user_id'] = $_SESSION['customer_id'];
-            $_SESSION['username'] = (string) ($created['nama'] ?? $nama);
-            $_SESSION['role'] = 'pelanggan';
-            $_SESSION['csrf'] = (string) ($response['data']['csrf_token'] ?? bin2hex(random_bytes(32)));
-            header('Location: index.php?toast=registered');
-            exit;
+            // Daftar lewat backend: sekaligus set password untuk pelanggan lama
+            // yang sebelumnya didaftarkan kasir tanpa password.
+            $response = api_call('auth', 'register', 'POST', [], [
+                'nama_pelanggan' => $nama,
+                'no_hp' => $wa,
+                'password' => $pass,
+            ]);
+
+            if (!api_ok($response)) {
+                $reg_error = api_error_message($response);
+            } else {
+                $created = $response['data']['user'] ?? [];
+                $_SESSION['customer_id'] = (int) ($created['id'] ?? 0);
+                $_SESSION['user_id'] = $_SESSION['customer_id'];
+                $_SESSION['username'] = (string) ($created['nama'] ?? $nama);
+                $_SESSION['role'] = 'pelanggan';
+                $_SESSION['csrf'] = (string) ($response['data']['csrf_token'] ?? ensure_csrf_token());
+                header('Location: index.php?toast=registered');
+                exit;
+            }
         }
     }
 }
@@ -107,6 +110,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             <?php endif; ?>
 
             <form action="daftar.php" method="POST">
+                <?= csrf_field() ?>
                 <div class="form-group">
                     <label class="form-label">Nama Lengkap</label>
                     <input type="text" name="nama" class="form-control" placeholder="Nama lengkap Anda" value="<?= htmlspecialchars($_POST['nama'] ?? '') ?>" required>

@@ -2,6 +2,13 @@
 declare(strict_types=1);
 
 if ($module === 'pelanggan') {
+    require_once __DIR__ . '/../helpers/PhoneHelper.php';
+
+    $u = actor();
+    if (!in_array(($u['role'] ?? ''), ['pemilik', 'kasir'], true)) {
+        respond(['error' => 'Akses data pelanggan hanya untuk pemilik atau kasir'], 403);
+    }
+
     if ($action === 'list') {
         method('GET');
         $q = trim((string)($_GET['q'] ?? ''));
@@ -23,8 +30,9 @@ if ($module === 'pelanggan') {
         $rows = rows(
             "SELECT p.id_pelanggan, p.nama_pelanggan, p.no_hp,
                     p.nama_pelanggan AS nama, p.no_hp AS wa,
-                    p.kode_kartu,
+                    COALESCE(p.kode_kartu, CONCAT('KC-P-', LPAD(p.id_pelanggan::text, 4, '0'))) AS kode_kartu,
                     (p.password_hash IS NOT NULL) AS is_member,
+                    (p.password_hash IS NOT NULL) AS has_account,
                     COALESCE(agg.tx_count, 0)::int AS tx_count,
                     COALESCE(agg.total_koin, 0)::int AS total_koin,
                     agg.terakhir_transaksi
@@ -52,6 +60,7 @@ if ($module === 'pelanggan') {
                 'wa'                 => (string) $row['no_hp'],
                 'kode_kartu'         => (string) $row['kode_kartu'],
                 'is_member'          => in_array($row['is_member'], [true, 't', 1, '1'], true),
+                'has_account'        => in_array($row['has_account'], [true, 't', 1, '1'], true),
                 'tx_count'           => (int) ($row['tx_count'] ?? 0),
                 'total_koin'         => (int) ($row['total_koin'] ?? 0),
                 'terakhir_transaksi' => $row['terakhir_transaksi'] !== null ? (string) $row['terakhir_transaksi'] : null,
@@ -93,24 +102,33 @@ if ($module === 'pelanggan') {
             respond(['error' => 'Nomor WhatsApp tidak valid'], 422);
         }
 
-        $exists = one('SELECT id_pelanggan FROM pelanggan WHERE no_hp = ?', [$phone]);
+        $exists = one(
+            'SELECT id_pelanggan FROM pelanggan WHERE no_hp = ANY($1) LIMIT 1',
+            ['{' . implode(',', password_reset_phone_variants($phone)) . '}']
+        );
         if ($exists) {
             respond(['error' => 'Nomor WhatsApp sudah terdaftar'], 409);
         }
 
+        if (!empty($b['password']) && (strlen((string)$b['password']) < 8 || strlen((string)$b['password']) > 72)) {
+            respond(['error' => 'Password harus 8 sampai 72 karakter'], 422);
+        }
         $password = !empty($b['password']) ? password_hash((string)$b['password'], PASSWORD_DEFAULT) : null;
         $r = one(
             "INSERT INTO pelanggan (nama_pelanggan, no_hp, password_hash)
              VALUES (?, ?, ?)
              RETURNING id_pelanggan, nama_pelanggan, no_hp,
-                       nama_pelanggan AS nama, no_hp AS wa, kode_kartu,
-                       (password_hash IS NOT NULL) AS is_member",
+                       nama_pelanggan AS nama, no_hp AS wa,
+                       COALESCE(kode_kartu, CONCAT('KC-P-', LPAD(id_pelanggan::text, 4, '0'))) AS kode_kartu,
+                       (password_hash IS NOT NULL) AS is_member,
+                       (password_hash IS NOT NULL) AS has_account",
             [$name, $phone, $password]
         );
 
         if ($r) {
             $r['id_pelanggan'] = (int) $r['id_pelanggan'];
             $r['is_member'] = in_array($r['is_member'], [true, 't', 1, '1'], true);
+            $r['has_account'] = in_array($r['has_account'], [true, 't', 1, '1'], true);
         }
 
         respond(['data' => $r], 201);
@@ -129,6 +147,19 @@ if ($module === 'pelanggan') {
             respond(['error' => 'Nomor WhatsApp tidak valid'], 422);
         }
 
+        $target = one('SELECT id_pelanggan FROM pelanggan WHERE id_pelanggan = ?', [$id]);
+        if (!$target) {
+            respond(['error' => 'Pelanggan tidak ditemukan'], 404);
+        }
+
+        $duplicate = one(
+            'SELECT id_pelanggan FROM pelanggan WHERE no_hp = ANY($1) AND id_pelanggan <> $2 LIMIT 1',
+            ['{' . implode(',', password_reset_phone_variants($phone)) . '}', $id]
+        );
+        if ($duplicate) {
+            respond(['error' => 'Nomor WhatsApp sudah digunakan pelanggan lain'], 409);
+        }
+
         execute_sql('UPDATE pelanggan SET nama_pelanggan = ?, no_hp = ? WHERE id_pelanggan = ?', [$name, $phone, $id]);
         respond(['message' => 'Pelanggan diperbarui']);
     }
@@ -138,12 +169,18 @@ if ($module === 'pelanggan') {
         csrf();
         $b = body();
         need($b, ['id_pelanggan', 'password']);
-        if (strlen((string)$b['password']) < 8) {
-            respond(['error' => 'Password minimal 8 karakter'], 422);
+        $id = integer($b['id_pelanggan']);
+        $pass = (string) $b['password'];
+        if (strlen($pass) < 8 || strlen($pass) > 72) {
+            respond(['error' => 'Password harus 8 sampai 72 karakter'], 422);
+        }
+        $target = one('SELECT id_pelanggan FROM pelanggan WHERE id_pelanggan = ?', [$id]);
+        if (!$target) {
+            respond(['error' => 'Pelanggan tidak ditemukan'], 404);
         }
         execute_sql(
             'UPDATE pelanggan SET password_hash = ? WHERE id_pelanggan = ?',
-            [password_hash((string)$b['password'], PASSWORD_DEFAULT), integer($b['id_pelanggan'])]
+            [password_hash($pass, PASSWORD_DEFAULT), $id]
         );
         respond(['message' => 'Password pelanggan diperbarui']);
     }

@@ -26,13 +26,14 @@ if ($module === 'pengguna') {
         if (strlen((string)$b['password']) < 8) {
             respond(['error' => 'Password minimal 8 karakter'], 422);
         }
-        $exists = one('SELECT id_pengguna FROM pengguna WHERE username = ?', [strval_required($b['username'], 50)]);
+        $uname = strval_required($b['username'], 50);
+        $exists = one('SELECT id_pengguna FROM pengguna WHERE LOWER(username) = LOWER(?)', [$uname]);
         if ($exists) {
             respond(['error' => 'Username sudah digunakan'], 409);
         }
         $r = one(
             'INSERT INTO pengguna(nama, username, role, password) VALUES(?, ?, ?, ?) RETURNING id_pengguna, nama, username, role',
-            [strval_required($b['nama']), strval_required($b['username'], 50), $b['role'], password_hash((string)$b['password'], PASSWORD_DEFAULT)]
+            [strval_required($b['nama']), $uname, $b['role'], password_hash((string)$b['password'], PASSWORD_DEFAULT)]
         );
         respond(['data' => $r], 201);
     }
@@ -46,9 +47,15 @@ if ($module === 'pengguna') {
         if (!in_array($b['role'], ['pemilik', 'kasir'], true)) {
             respond(['error' => 'Role tidak valid'], 422);
         }
+        $id = integer($b['id_pengguna']);
+        $uname = strval_required($b['username'], 50);
+        $dup = one('SELECT id_pengguna FROM pengguna WHERE LOWER(username) = LOWER(?) AND id_pengguna <> ?', [$uname, $id]);
+        if ($dup) {
+            respond(['error' => 'Username sudah digunakan'], 409);
+        }
         execute_sql(
             'UPDATE pengguna SET nama = ?, username = ?, role = ? WHERE id_pengguna = ?',
-            [strval_required($b['nama']), strval_required($b['username'], 50), $b['role'], integer($b['id_pengguna'])]
+            [strval_required($b['nama']), $uname, $b['role'], $id]
         );
         respond(['message' => 'Pengguna diperbarui']);
     }

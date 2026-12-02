@@ -211,7 +211,7 @@ const KinoAPI = {
         return { data: { jumlah_transaksi: 1, pendapatan: 21500, total_koin: 2 } };
     },
 
-    // 7. Tracking Mandiri Pelanggan
+    // 7. Tracking Mandiri Pelanggan & Status Pengerjaan
     async trackOrder(noHp) {
         if (API_CONFIG.USE_BACKEND_API) {
             const res = await fetch(`${API_CONFIG.BASE_URL}?module=riwayat&action=tracking`, {
@@ -222,6 +222,53 @@ const KinoAPI = {
             return await res.json();
         }
         return { success: true, data: [] };
+    },
+
+    async updateOrderStatus(idTransaksi, statusPengerjaan) {
+        const res = await fetch(`${API_CONFIG.BASE_URL}?module=transaksi&action=status`, {
+            method: 'POST',
+            headers: API_CONFIG.getHeaders(),
+            body: JSON.stringify({
+                id_transaksi: idTransaksi,
+                status_pengerjaan: statusPengerjaan
+            })
+        });
+        return await res.json();
+    },
+
+    async getCustomerDashboard() {
+        const res = await fetch(`${API_CONFIG.BASE_URL}?module=pelanggan-self&action=dashboard`, {
+            headers: API_CONFIG.getHeaders()
+        });
+        return await res.json();
+    },
+
+    async saveService(payload, isUpdate = false) {
+        const action = isUpdate ? 'update' : 'create';
+        const res = await fetch(`${API_CONFIG.BASE_URL}?module=layanan&action=${action}`, {
+            method: 'POST',
+            headers: API_CONFIG.getHeaders(),
+            body: JSON.stringify(payload)
+        });
+        return await res.json();
+    },
+
+    async toggleService(idLayanan, aktif) {
+        const res = await fetch(`${API_CONFIG.BASE_URL}?module=layanan&action=toggle`, {
+            method: 'POST',
+            headers: API_CONFIG.getHeaders(),
+            body: JSON.stringify({ id_layanan: idLayanan, aktif: Boolean(aktif) })
+        });
+        return await res.json();
+    },
+
+    async deleteService(idLayanan) {
+        const res = await fetch(`${API_CONFIG.BASE_URL}?module=layanan&action=delete`, {
+            method: 'POST',
+            headers: API_CONFIG.getHeaders(),
+            body: JSON.stringify({ id_layanan: idLayanan })
+        });
+        return await res.json();
     }
 };
 

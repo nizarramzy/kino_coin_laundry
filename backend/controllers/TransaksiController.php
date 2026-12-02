@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 if ($module === 'transaksi') {
+    require_once __DIR__ . '/../helpers/PhoneHelper.php';
     $u = actor();
 
     if ($action === 'list') {
@@ -39,33 +40,38 @@ if ($module === 'transaksi') {
                 respond(['error' => 'Akses ditolak'], 403);
             }
 
-            $active = one(
-                'SELECT id_shift_operasional
-                 FROM shift_operasional
-                 WHERE id_kasir = ? AND status = ?',
-                [(int) $u['id_pengguna'], 'aktif']
-            );
+            $scope = (string) ($_GET['scope'] ?? '');
+            if ($scope === 'antrian') {
+                $whereClauses[] = "t.status_pengerjaan <> 'diambil'";
+            } else {
+                $active = one(
+                    'SELECT id_shift_operasional
+                     FROM shift_operasional
+                     WHERE id_kasir = ? AND status = ?',
+                    [(int) $u['id_pengguna'], 'aktif']
+                );
 
-            if (!$active) {
-                $emptyResp = [
-                    'data'  => [],
-                    'page'  => $page,
-                    'limit' => $limit,
-                    'total' => 0,
-                ];
-                if ($wantSummary) {
-                    $emptyResp['summary'] = [
-                        'total_transaksi' => 0,
-                        'total_omzet'     => 0,
-                        'total_berat'     => 0,
-                        'total_koin'      => 0,
+                if (!$active) {
+                    $emptyResp = [
+                        'data'  => [],
+                        'page'  => $page,
+                        'limit' => $limit,
+                        'total' => 0,
                     ];
+                    if ($wantSummary) {
+                        $emptyResp['summary'] = [
+                            'total_transaksi' => 0,
+                            'total_omzet'     => 0,
+                            'total_berat'     => 0,
+                            'total_koin'      => 0,
+                        ];
+                    }
+                    respond($emptyResp);
                 }
-                respond($emptyResp);
-            }
 
-            $whereClauses[] = 't.id_shift_operasional = ?';
-            $params[] = (int) $active['id_shift_operasional'];
+                $whereClauses[] = 't.id_shift_operasional = ?';
+                $params[] = (int) $active['id_shift_operasional'];
+            }
         } elseif ($role === 'pelanggan') {
             $whereClauses[] = 't.id_pelanggan = ?';
             $params[] = (int) $u['id_pengguna'];
@@ -109,15 +115,22 @@ if ($module === 'transaksi') {
                     t.tanggal_transaksi,
                     p.nama_pelanggan,
                     p.no_hp,
+                    COALESCE(p.kode_kartu, CONCAT(\'KC-P-\', LPAD(p.id_pelanggan::text, 4, \'0\'))) AS kode_kartu,
                     u.nama AS nama_kasir,
                     s.nama_shift,
                     t.total_bayar,
+                    t.jumlah_dibayar,
+                    t.sisa_bayar,
+                    t.uang_kembalian,
                     t.jenis_pembayaran,
                     t.status_pembayaran,
                     t.status_pengerjaan,
                     COALESCE(dt.total_berat, 0)::numeric(10,2) AS total_berat,
                     COALESCE(dt.total_koin, 0)::int AS total_koin,
-                    COALESCE(dt.layanan, \'\') AS layanan
+                    COALESCE(dt.koin_cuci, 0)::int AS koin_cuci,
+                    COALESCE(dt.koin_kering, 0)::int AS koin_kering,
+                    COALESCE(dt.layanan, \'\') AS layanan,
+                    COALESCE(dt.detail_items, \'[]\'::json) AS detail_items
              FROM transaksi t
              JOIN pelanggan p USING (id_pelanggan)
              JOIN pengguna u ON u.id_pengguna = t.id_kasir
@@ -126,7 +139,39 @@ if ($module === 'transaksi') {
                  SELECT d.id_transaksi,
                         SUM(COALESCE(d.berat, 0)) AS total_berat,
                         SUM(d.jumlah_koin) AS total_koin,
-                        STRING_AGG(DISTINCT l.nama_layanan, \', \') AS layanan
+                        SUM(
+                            CASE
+                                WHEN LOWER(l.nama_layanan) LIKE \'%drop%\' THEN 0
+                                WHEN LOWER(l.nama_layanan) LIKE \'%cuci%\' AND LOWER(l.nama_layanan) LIKE \'%kering%\' THEN CEIL(d.jumlah_koin / 2.0)::int
+                                WHEN LOWER(l.nama_layanan) LIKE \'%cuci%\' THEN d.jumlah_koin
+                                WHEN LOWER(l.nama_layanan) LIKE \'%kering%\' OR LOWER(l.nama_layanan) LIKE \'%extra dry%\' THEN 0
+                                ELSE d.jumlah_koin
+                            END
+                        ) AS koin_cuci,
+                        SUM(
+                            CASE
+                                WHEN LOWER(l.nama_layanan) LIKE \'%drop%\' THEN 0
+                                WHEN LOWER(l.nama_layanan) LIKE \'%cuci%\' AND LOWER(l.nama_layanan) LIKE \'%kering%\' THEN (d.jumlah_koin - CEIL(d.jumlah_koin / 2.0)::int)
+                                WHEN LOWER(l.nama_layanan) LIKE \'%kering%\' OR LOWER(l.nama_layanan) LIKE \'%extra dry%\' THEN d.jumlah_koin
+                                ELSE 0
+                            END
+                        ) AS koin_kering,
+                        STRING_AGG(l.nama_layanan, \' + \' ORDER BY d.id_detail) AS layanan,
+                        COALESCE(
+                            JSON_AGG(
+                                JSON_BUILD_OBJECT(
+                                    \'id_layanan\', l.id_layanan,
+                                    \'nama_layanan\', l.nama_layanan,
+                                    \'berat\', d.berat,
+                                    \'jumlah\', d.jumlah,
+                                    \'jumlah_koin\', d.jumlah_koin,
+                                    \'harga_satuan\', d.harga_satuan,
+                                    \'subtotal\', d.subtotal
+                                )
+                                ORDER BY d.id_detail
+                            ) FILTER (WHERE d.id_detail IS NOT NULL),
+                            \'[]\'::json
+                        ) AS detail_items
                  FROM detail_transaksi d
                  JOIN layanan l USING (id_layanan)
                  GROUP BY d.id_transaksi
@@ -143,15 +188,22 @@ if ($module === 'transaksi') {
                 'tanggal_transaksi' => (string) $r['tanggal_transaksi'],
                 'nama_pelanggan'    => (string) $r['nama_pelanggan'],
                 'no_hp'             => (string) $r['no_hp'],
+                'kode_kartu'        => (string) ($r['kode_kartu'] ?? ''),
                 'nama_kasir'        => (string) $r['nama_kasir'],
                 'nama_shift'        => (string) $r['nama_shift'],
                 'total_bayar'       => (int) $r['total_bayar'],
+                'jumlah_dibayar'    => (int) ($r['jumlah_dibayar'] ?? $r['total_bayar']),
+                'sisa_bayar'        => (int) ($r['sisa_bayar'] ?? 0),
+                'uang_kembalian'    => (int) ($r['uang_kembalian'] ?? 0),
                 'jenis_pembayaran'  => (string) $r['jenis_pembayaran'],
                 'status_pembayaran' => (string) $r['status_pembayaran'],
                 'status_pengerjaan' => (string) $r['status_pengerjaan'],
                 'total_berat'       => (float) $r['total_berat'],
                 'total_koin'        => (int) $r['total_koin'],
+                'koin_cuci'         => (int) ($r['koin_cuci'] ?? 0),
+                'koin_kering'       => (int) ($r['koin_kering'] ?? 0),
                 'layanan'           => (string) $r['layanan'],
+                'detail_items'      => decode_detail_items_json($r['detail_items'] ?? '[]'),
             ];
         }, $rows);
 
@@ -269,11 +321,14 @@ if ($module === 'transaksi') {
             respond(['error' => 'Transaksi tidak ditemukan'], 404);
         }
 
-        if (
-            ($u['role'] ?? '') === 'kasir'
-            && (int) $transaction['id_kasir'] !== (int) $u['id_pengguna']
-        ) {
-            respond(['error' => 'Akses ditolak'], 403);
+        if (($u['role'] ?? '') === 'kasir') {
+            $hasActiveShift = one(
+                'SELECT 1 FROM shift_operasional WHERE id_kasir = ? AND status = ? LIMIT 1',
+                [(int) $u['id_pengguna'], 'aktif']
+            );
+            if (!$hasActiveShift && (int) $transaction['id_kasir'] !== (int) $u['id_pengguna']) {
+                respond(['error' => 'Akses ditolak'], 403);
+            }
         }
 
         execute_sql(
@@ -374,7 +429,7 @@ if ($module === 'transaksi') {
                 $standardWeight = (float) ($service['berat_standar'] ?? 0);
 
                 // Drop Off tetap ditagih per proses, tetapi bukan layanan koin mesin.
-                if (stripos((string) $service['nama_layanan'], 'drop off') !== false) {
+                if (is_dropoff_service_name((string) $service['nama_layanan'])) {
                     $coinsPerProcess = 0;
                 }
 
@@ -382,14 +437,35 @@ if ($module === 'transaksi') {
                     respond(['error' => 'Konfigurasi harga atau koin layanan tidak valid'], 422);
                 }
 
-                if ($coinsPerProcess > 0 || $standardWeight > 0) {
-                    need($item, ['berat']);
-                    $weight = (float) positive_weight($item['berat']);
-                    $processWeight = $standardWeight > 0 ? $standardWeight : 7.5;
-                    $processCount = (int)ceil($weight / $processWeight);
-                    $quantity = $processCount;
+                if ($standardWeight > 0) {
+                    if (
+                        is_dropoff_service_name((string) $service['nama_layanan'])
+                        && isset($item['jumlah'])
+                        && !isset($item['berat'])
+                    ) {
+                        $processCount = integer($item['jumlah'], 1);
+                        $weight = null;
+                        $quantity = $processCount;
+                    } else {
+                        need($item, ['berat']);
+                        $weight = (float) positive_weight($item['berat']);
+                        $processCount = (int) ceil($weight / $standardWeight);
+                        $quantity = $processCount;
+                    }
                     $machineCoins = $processCount * $coinsPerProcess;
                     $subtotal = $processCount * $price;
+                } elseif ($coinsPerProcess > 0) {
+                    if (isset($item['berat']) && !isset($item['jumlah'])) {
+                        $weight = (float) positive_weight($item['berat']);
+                        $processCount = (int) ceil($weight / 7.5);
+                        $quantity = $processCount;
+                    } else {
+                        need($item, ['jumlah']);
+                        $weight = null;
+                        $quantity = integer($item['jumlah']);
+                    }
+                    $machineCoins = $quantity * $coinsPerProcess;
+                    $subtotal = $quantity * $price;
                 } elseif (stripos((string) $service['nama_layanan'], 'lipat') !== false) {
                     need($item, ['berat']);
                     $weight = (float) positive_weight($item['berat']);
@@ -436,9 +512,9 @@ if ($module === 'transaksi') {
             $customer = one(
                 'SELECT id_pelanggan
                  FROM pelanggan
-                 WHERE no_hp = ?
+                 WHERE no_hp = ANY($1)
                  FOR UPDATE',
-                [$phone]
+                ['{' . implode(',', password_reset_phone_variants($phone)) . '}']
             );
 
             if ($customer) {

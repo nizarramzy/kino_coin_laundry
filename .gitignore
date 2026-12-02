@@ -6,3 +6,9 @@ backend/phpinfo.php
 
 # Environment variables (secrets)
 .env
+
+# Runtime logs & OS clutter
+*.log
+nul
+.DS_Store
+Thumbs.db

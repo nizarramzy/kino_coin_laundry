@@ -2,6 +2,20 @@
 
 declare(strict_types=1);
 /**
+ * Exception khusus kegagalan query PostgreSQL yang menyimpan kode SQLSTATE.
+ */
+class DatabaseException extends \RuntimeException
+{
+    public string $sqlstate;
+
+    public function __construct(string $message, string $sqlstate = '', int $code = 0, ?\Throwable $previous = null)
+    {
+        $this->sqlstate = $sqlstate;
+        parent::__construct($message, $code, $previous);
+    }
+}
+
+/**
  * Dilempar saat controller backend dipanggil in-process (bukan lewat HTTP),
  * supaya respond() tidak menghentikan halaman yang sedang dirender.
  */
@@ -53,6 +67,48 @@ function strval_required(mixed $v, int $max = 100): string
 }
 
 
+function pg_exec_checked(\PgSql\Connection $conn, string $sql, array $params = []): \PgSql\Result
+{
+    $normalized = [];
+    foreach ($params as $value) {
+        if (is_bool($value)) {
+            $normalized[] = $value ? 't' : 'f';
+        } else {
+            $normalized[] = $value;
+        }
+    }
+
+    $sent = $normalized === []
+        ? pg_send_query($conn, $sql)
+        : pg_send_query_params($conn, $sql, $normalized);
+
+    if (!$sent) {
+        throw new DatabaseException('Query gagal dikirim: ' . pg_last_error($conn));
+    }
+
+    $result = pg_get_result($conn);
+    while ($result !== false && pg_connection_busy($conn)) {
+        // Tunggu hasil selesai sebelum drain.
+        usleep(100);
+    }
+    while (pg_get_result($conn) !== false) {
+        // Kosongkan buffer hasil tambahan agar koneksi siap untuk transaksi berikutnya.
+    }
+
+    if ($result === false) {
+        throw new DatabaseException('Query gagal: ' . pg_last_error($conn));
+    }
+
+    $status = pg_result_status($result);
+    if (!in_array($status, [PGSQL_COMMAND_OK, PGSQL_TUPLES_OK, PGSQL_COPY_OUT, PGSQL_COPY_IN], true)) {
+        $sqlstate = (string) pg_result_error_field($result, PGSQL_DIAG_SQLSTATE);
+        $errorMsg = (string) pg_result_error($result);
+        throw new DatabaseException('Query gagal: ' . ($errorMsg !== '' ? $errorMsg : pg_last_error($conn)), $sqlstate);
+    }
+
+    return $result;
+}
+
 function query_db(string $sql, array $params = []): \PgSql\Result
 {
     $index = 0;
@@ -66,19 +122,42 @@ function query_db(string $sql, array $params = []): \PgSql\Result
         $sql
     );
 
-    $conn = getConnection();
+    return pg_exec_checked(getConnection(), $sql, $params);
+}
 
-    $result = $params === []
-        ? pg_query($conn, $sql)
-        : pg_query_params($conn, $sql, $params);
+/**
+ * Memetakan exception database/server ke HTTP status dan pesan aman tanpa membocorkan detail SQL.
+ *
+ * @return array{0:int, 1:array{error:string}}
+ */
+function map_api_exception(\Throwable $e): array
+{
+    error_log($e->getMessage());
 
-    if ($result === false) {
-        throw new RuntimeException(
-            'Query gagal: ' . pg_last_error($conn)
-        );
+    if ($e instanceof DatabaseException) {
+        return match ($e->sqlstate) {
+            '23505' => [409, ['error' => 'Data unik sudah digunakan']],
+            '23503' => [409, ['error' => 'Referensi tidak ditemukan atau masih digunakan']],
+            '23514' => [422, ['error' => 'Data melanggar aturan constraint database']],
+            default => [500, ['error' => 'Terjadi kesalahan database']],
+        };
     }
 
-    return $result;
+    if ($e instanceof \PDOException) {
+        $code = (string) $e->getCode();
+        return match ($code) {
+            '23505' => [409, ['error' => 'Data unik sudah digunakan']],
+            '23503' => [409, ['error' => 'Referensi tidak ditemukan atau masih digunakan']],
+            '23514' => [422, ['error' => 'Data melanggar aturan constraint database']],
+            default => [500, ['error' => 'Terjadi kesalahan database']],
+        };
+    }
+
+    if ($e instanceof \InvalidArgumentException) {
+        return [422, ['error' => $e->getMessage()]];
+    }
+
+    return [500, ['error' => 'Terjadi kesalahan server']];
 }
 
 function rows(string $sql, array $params = []): array
@@ -129,6 +208,31 @@ function method(string $expected): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== $expected) respond(['error' => 'HTTP method tidak sesuai'], 405);
 }
+function ensure_csrf_token(): string
+{
+    if (empty($_SESSION['csrf']) || !is_string($_SESSION['csrf'])) {
+        $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    }
+
+    return $_SESSION['csrf'];
+}
+
+function csrf_field(): string
+{
+    return '<input type="hidden" name="csrf_token" value="'
+        . htmlspecialchars(ensure_csrf_token(), ENT_QUOTES, 'UTF-8') . '">';
+}
+
+function verify_form_csrf(): bool
+{
+    $sessionToken = $_SESSION['csrf'] ?? '';
+    $postedToken = $_POST['csrf_token'] ?? '';
+
+    return is_string($sessionToken) && $sessionToken !== ''
+        && is_string($postedToken) && $postedToken !== ''
+        && hash_equals($sessionToken, $postedToken);
+}
+
 function csrf(): void
 {
     if (empty($_SESSION['csrf']) || empty($_SERVER['HTTP_X_CSRF_TOKEN']) || !hash_equals($_SESSION['csrf'], $_SERVER['HTTP_X_CSRF_TOKEN'])) respond(['error' => 'CSRF token tidak valid'], 403);
@@ -151,4 +255,147 @@ function customer_actor(): int
 {
     if (empty($_SESSION['customer_id'])) respond(['error' => 'Login pelanggan diperlukan'], 401);
     return (int)$_SESSION['customer_id'];
+}
+
+const SHIFT_LATE_TOLERANCE_MINUTES = 15;
+
+function format_durasi_menit(int $minutes): string
+{
+    $minutes = max(0, $minutes);
+    if ($minutes < 60) {
+        return $minutes . ' menit';
+    }
+    $hours = intdiv($minutes, 60);
+    $rem = $minutes % 60;
+    return $rem > 0 ? "{$hours} jam {$rem} menit" : "{$hours} jam";
+}
+
+/**
+ * Menghitung keterlambatan check-in kasir dibanding jam mulai shift.
+ *
+ * @return array{jadwal_mulai:string, jadwal_selesai:string, menit_terlambat:int, terlambat:bool, status_kehadiran:string}
+ */
+function calculate_shift_lateness(
+    string $mulaiPada,
+    string $jamMulai,
+    string $jamSelesai,
+    ?string $jadwalTanggal = null,
+    int $toleranceMinutes = SHIFT_LATE_TOLERANCE_MINUTES
+): array {
+    $mulaiTs = strtotime($mulaiPada);
+    $startShort = substr($jamMulai, 0, 5);
+    $endShort = substr($jamSelesai, 0, 5);
+
+    if ($mulaiTs === false || $startShort === '' || $endShort === '') {
+        return [
+            'jadwal_mulai' => $startShort,
+            'jadwal_selesai' => $endShort,
+            'menit_terlambat' => 0,
+            'terlambat' => false,
+            'status_kehadiran' => 'Tepat Waktu',
+        ];
+    }
+
+    $shiftDate = ($jadwalTanggal !== null && $jadwalTanggal !== '')
+        ? $jadwalTanggal
+        : date('Y-m-d', $mulaiTs);
+
+    if (($jadwalTanggal === null || $jadwalTanggal === '') && $endShort <= $startShort && $endShort !== '00:00') {
+        $clock = date('H:i', $mulaiTs);
+        if ($clock < $endShort) {
+            $shiftDate = date('Y-m-d', $mulaiTs - 86400);
+        }
+    }
+
+    $jadwalMulaiTs = strtotime($shiftDate . ' ' . $startShort . ':00');
+    $diffSec = $jadwalMulaiTs !== false ? ($mulaiTs - $jadwalMulaiTs) : 0;
+    $lateMinutes = $diffSec > 0 ? (int) floor($diffSec / 60) : 0;
+    $isLate = $lateMinutes > $toleranceMinutes;
+
+    return [
+        'jadwal_mulai' => $startShort,
+        'jadwal_selesai' => $endShort,
+        'menit_terlambat' => $lateMinutes,
+        'terlambat' => $isLate,
+        'status_kehadiran' => $isLate ? 'Terlambat' : 'Tepat Waktu',
+    ];
+}
+
+function is_dropoff_service_name(string $nama): bool
+{
+    return stripos($nama, 'drop off') !== false || preg_match('/\bdrop\b/i', $nama) === 1;
+}
+
+/**
+ * Normalisasi array rincian item transaksi dari kolom JSON PostgreSQL atau array PHP.
+ *
+ * @return array<int, array{id_layanan:int, nama_layanan:string, berat:?float, jumlah:int, jumlah_koin:int, harga_satuan:int, subtotal:int}>
+ */
+function decode_detail_items_json(mixed $raw): array
+{
+    $decoded = is_string($raw) ? json_decode($raw, true) : (is_array($raw) ? $raw : []);
+    if (!is_array($decoded)) {
+        return [];
+    }
+
+    $items = [];
+    foreach ($decoded as $item) {
+        if (!is_array($item) || empty($item['nama_layanan'])) {
+            continue;
+        }
+        $items[] = [
+            'id_layanan' => (int) ($item['id_layanan'] ?? 0),
+            'nama_layanan' => (string) $item['nama_layanan'],
+            'berat' => isset($item['berat']) && $item['berat'] !== null ? (float) $item['berat'] : null,
+            'jumlah' => max(1, (int) ($item['jumlah'] ?? 1)),
+            'jumlah_koin' => max(0, (int) ($item['jumlah_koin'] ?? 0)),
+            'harga_satuan' => max(0, (int) ($item['harga_satuan'] ?? 0)),
+            'subtotal' => max(0, (int) ($item['subtotal'] ?? 0)),
+        ];
+    }
+
+    return $items;
+}
+
+function format_berat_id(float $berat): string
+{
+    return (rtrim(rtrim(number_format($berat, 2, ',', ''), '0'), ',') ?: '0') . ' kg';
+}
+
+function format_order_qty_label(array $detailItems, float $totalBerat = 0.0): string
+{
+    $count = count($detailItems);
+    if ($count > 1) {
+        $weights = [];
+        $dropLoadWithoutWeight = 0;
+        foreach ($detailItems as $item) {
+            if (!empty($item['berat']) && (float) $item['berat'] > 0) {
+                $weights[] = number_format((float) $item['berat'], 2, '.', '');
+            } elseif (is_dropoff_service_name((string) ($item['nama_layanan'] ?? ''))) {
+                $dropLoadWithoutWeight += max(1, (int) ($item['jumlah'] ?? 1));
+            }
+        }
+        $uniqueWeights = array_values(array_unique($weights));
+        if ($dropLoadWithoutWeight > 0) {
+            return $dropLoadWithoutWeight . ' load' . (count($uniqueWeights) === 1 ? ' • ' . format_berat_id((float) $uniqueWeights[0]) : '');
+        }
+        if (count($uniqueWeights) === 1) {
+            return $count . ' item • ' . format_berat_id((float) $uniqueWeights[0]);
+        }
+        return $count . ' item gabungan';
+    }
+
+    if ($count === 1) {
+        $only = $detailItems[0];
+        if (!empty($only['berat']) && (float) $only['berat'] > 0) {
+            return format_berat_id((float) $only['berat']);
+        }
+        $qty = max(1, (int) ($only['jumlah'] ?? 1));
+        if (is_dropoff_service_name((string) ($only['nama_layanan'] ?? ''))) {
+            return $qty . ' load';
+        }
+        return $qty . ' pcs';
+    }
+
+    return $totalBerat > 0 ? format_berat_id($totalBerat) : 'item';
 }

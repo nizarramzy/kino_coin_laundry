@@ -17,17 +17,43 @@ if ($module === 'riwayat') {
             : (str_starts_with($phone, '62') ? ('0' . substr($phone, 2)) : $phone);
 
         $transactions = rows(
-            'SELECT t.id_transaksi, t.no_invoice, t.tanggal_transaksi,
+            "SELECT t.id_transaksi, t.no_invoice, t.tanggal_transaksi,
                     t.total_bayar, t.jenis_pembayaran, t.sisa_bayar,
                     t.status_pembayaran, t.status_pengerjaan,
-                    p.nama_pelanggan, p.no_hp
+                    p.nama_pelanggan, p.no_hp,
+                    COALESCE(SUM(d.berat), 0)::numeric(10,2) AS total_berat,
+                    COALESCE(SUM(d.jumlah_koin), 0)::int AS total_koin,
+                    COALESCE(STRING_AGG(l.nama_layanan, ' + ' ORDER BY d.id_detail), '') AS layanan,
+                    COALESCE(
+                        JSON_AGG(
+                            JSON_BUILD_OBJECT(
+                                'id_layanan', l.id_layanan,
+                                'nama_layanan', l.nama_layanan,
+                                'berat', d.berat,
+                                'jumlah', d.jumlah,
+                                'jumlah_koin', d.jumlah_koin,
+                                'harga_satuan', d.harga_satuan,
+                                'subtotal', d.subtotal
+                            )
+                            ORDER BY d.id_detail
+                        ) FILTER (WHERE d.id_detail IS NOT NULL),
+                        '[]'::json
+                    ) AS detail_items
              FROM transaksi t
              JOIN pelanggan p USING (id_pelanggan)
+             LEFT JOIN detail_transaksi d USING (id_transaksi)
+             LEFT JOIN layanan l USING (id_layanan)
              WHERE p.no_hp = ? OR p.no_hp = ?
+             GROUP BY t.id_transaksi, p.nama_pelanggan, p.no_hp
              ORDER BY t.tanggal_transaksi DESC, t.id_transaksi DESC
-             LIMIT 50',
+             LIMIT 50",
             [$phone, $altPhone]
         );
+        $transactions = array_map(static function (array $t): array {
+            $t['detail_items'] = decode_detail_items_json($t['detail_items'] ?? '[]');
+            $t['kuantitas'] = format_order_qty_label($t['detail_items'], (float) ($t['total_berat'] ?? 0));
+            return $t;
+        }, $transactions);
 
         respond(['data' => $transactions]);
     }

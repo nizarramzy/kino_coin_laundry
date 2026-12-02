@@ -1,7 +1,16 @@
 // ==========================================================================
 // Kino Coin Laundry - Frontend Interactivity & Business Logic
-// Aligned 100% with Figma Page 2 Design Overhaul + Dynamic QR Code Generation
 // ==========================================================================
+
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
 document.addEventListener('DOMContentLoaded', function () {
     initModals();
@@ -23,12 +32,10 @@ function showToast(message, type = 'success', duration = 3000) {
 
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
-    
-    let icon = '';
-    if (type === 'error') icon = '';
-    if (type === 'dark') icon = '';
 
-    toast.innerHTML = `<span>${icon}</span><span>${message}</span>`;
+    const span = document.createElement('span');
+    span.textContent = String(message ?? '');
+    toast.appendChild(span);
     container.appendChild(toast);
 
     setTimeout(() => {
@@ -42,7 +49,19 @@ function showToast(message, type = 'success', duration = 3000) {
 function initUrlToasts() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('toast') === 'saved') {
-        showToast('Transaksi tersimpan', 'success');
+        showToast('Data berhasil tersimpan', 'success');
+    }
+    if (params.get('toast') === 'deleted') {
+        showToast('Data berhasil dihapus', 'success');
+    }
+    if (params.get('toast') === 'deactivated') {
+        showToast('Akun staf berhasil dihapus', 'success');
+    }
+    if (params.get('toast') === 'status_updated') {
+        showToast('Status pengerjaan diperbarui', 'success');
+    }
+    if (params.get('toast') === 'member_updated') {
+        showToast('Data pelanggan diperbarui', 'success');
     }
     if (params.get('logout') === '1') {
         showToast('Anda telah logout', 'dark');
@@ -59,6 +78,9 @@ function initUrlToasts() {
     if (params.get('toast') === 'need_checkin') {
         showToast('Wajib mulai shift & presensi terlebih dahulu. Rekap dan tutup shift terkunci.', 'error', 4500);
     }
+    if (params.get('toast') === 'shift_closed') {
+        showToast('Shift kamu hari ini sudah ditutup. Presensi berikutnya menunggu jadwal baru dari pemilik.', 'error', 5000);
+    }
     if (params.get('toast') === 'close_failed') {
         showToast('Gagal menutup shift: tidak ada shift aktif atas nama Anda.', 'error', 4500);
     }
@@ -70,14 +92,12 @@ function initUrlToasts() {
     }
 }
 
-// 2. Modal Management (Bottom Sheet Overlay / Centered on PC)
+// 2. Modal Management
 function openModal(modalId) {
     const modal = document.getElementById(modalId);
     if (modal) {
         modal.classList.add('active');
         document.body.style.overflow = 'hidden';
-
-        // Auto trigger camera scan when opening scan modal
         if (modalId === 'modalScanQr') {
             startLiveCameraScanner();
         }
@@ -89,8 +109,6 @@ function closeModal(modalId) {
     if (modal) {
         modal.classList.remove('active');
         document.body.style.overflow = '';
-
-        // Stop camera if scanner modal closed
         if (modalId === 'modalScanQr') {
             stopLiveCameraScanner();
         }
@@ -107,7 +125,7 @@ function initModals() {
     });
 }
 
-// 3. Password Visibility Toggle (A2, A2b, A3, A4, A5)
+// 3. Password Visibility Toggle
 function togglePassword(inputId, btnEl) {
     const input = document.getElementById(inputId);
     if (!input) return;
@@ -121,14 +139,145 @@ function togglePassword(inputId, btnEl) {
     }
 }
 
-// 4. Form Transaksi Baru: Live Calculator & Token Reconciliation (K2, K2b, K2c, K2d, K2e, K2f)
-// ===== Layanan Tambahan (ADDITIONAL) =====
+// 3b. Detail Transaksi & Cetak Struk (Shared, XSS-safe)
+function workStatusLabel(status) {
+    const map = {
+        antri: 'Antri',
+        proses: 'Diproses',
+        siap_diambil: 'Siap Diambil',
+        selesai: 'Selesai',
+        diambil: 'Sudah Diambil'
+    };
+    return map[String(status || 'antri').toLowerCase()] || 'Antri';
+}
+
+function showInvoiceDetail(trx) {
+    const invEl = document.getElementById('detailInvoiceId');
+    const nameEl = document.getElementById('detailCustomerName');
+    const bodyEl = document.getElementById('detailContentBody');
+    if (!invEl || !nameEl || !bodyEl) return;
+
+    invEl.textContent = String(trx.id || '-');
+    nameEl.textContent = String(trx.pelanggan || 'Pelanggan');
+
+    const rates = window.__COIN_RATES || { cuci: 7000, kering: 10000 };
+    const washRate = Number(rates.cuci || 7000);
+    const dryRate = Number(rates.kering || 10000);
+    const koinCuci = Number(trx.koin_cuci || 0);
+    const koinKering = Number(trx.koin_kering || 0);
+    const hasCoins = koinCuci > 0 || koinKering > 0;
+    const metode = String(trx.metode || (String(trx.jenis_pembayaran || '').toLowerCase() === 'qris' ? 'QRIS' : 'Cash'));
+    const totalBayar = Number(trx.total_bayar ?? trx.total_biaya ?? 0);
+    const dibayar = Number(trx.jumlah_dibayar ?? totalBayar);
+    const kembalian = Number(trx.uang_kembalian ?? Math.max(0, dibayar - totalBayar));
+
+    const totalCoins = koinCuci + koinKering;
+    let coinBlock = '';
+    if (hasCoins) {
+        const coinHeading = metode.toUpperCase() === 'QRIS'
+            ? `Rincian Koin Mesin (${escapeHtml(metode)} • Tetap Keluar ${totalCoins} Koin)`
+            : 'Rincian Koin Mesin';
+        coinBlock = `
+            <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 12px; margin-bottom: 12px;">
+                <div style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase; margin-bottom: 6px;">
+                    ${coinHeading}
+                </div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+                    <span>Coin Cuci (${koinCuci} pcs):</span>
+                    <strong>Rp ${(koinCuci * washRate).toLocaleString('id-ID')}</strong>
+                </div>
+                <div style="display: flex; justify-content: space-between;">
+                    <span>Coin Kering (${koinKering} pcs):</span>
+                    <strong>Rp ${(koinKering * dryRate).toLocaleString('id-ID')}</strong>
+                </div>
+            </div>
+        `;
+    } else {
+        coinBlock = `
+            <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; color: #15803d;">
+                <strong>Layanan Non-Koin (Drop Off / Lipat / Retail)</strong>
+                <p style="font-size: 11px; margin-top: 2px;">Tidak menggunakan koin mesin.</p>
+            </div>
+        `;
+    }
+
+    const detailItems = Array.isArray(trx.detail_items) ? trx.detail_items : [];
+    let itemsBlock = '';
+    if (detailItems.length > 0) {
+        const itemRows = detailItems.map(function (it, idx) {
+            let qtyInfo;
+            if (it.berat !== null && it.berat !== undefined && Number(it.berat) > 0) {
+                const fmtKg = String(Number(it.berat).toFixed(2)).replace(/\.?0+$/, '').replace('.', ',');
+                qtyInfo = fmtKg + ' kg';
+            } else if (/drop/i.test(String(it.nama_layanan || ''))) {
+                qtyInfo = Number(it.jumlah || 1) + ' load';
+            } else {
+                qtyInfo = Number(it.jumlah || 1) + ' pcs';
+            }
+            const coinTag = Number(it.jumlah_koin || 0) > 0 ? ` • ${Number(it.jumlah_koin)} koin` : '';
+            const sub = Number(it.subtotal || 0);
+            return `
+                <div class="receipt-item-row">
+                    <div>
+                        <div style="font-weight:700; color:var(--text-main);">${idx + 1}. ${escapeHtml(it.nama_layanan || '')}</div>
+                        <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(qtyInfo)}${coinTag}</div>
+                    </div>
+                    <strong style="white-space:nowrap;">Rp ${sub.toLocaleString('id-ID')}</strong>
+                </div>
+            `;
+        }).join('');
+        itemsBlock = `
+            <div class="receipt-items">
+                <div style="font-size: 11px; font-weight: 800; color: var(--primary-dark); text-transform: uppercase; margin-bottom: 4px;">
+                    Rincian Item (${detailItems.length} Layanan • 1 Nota)
+                </div>
+                ${itemRows}
+            </div>
+        `;
+    }
+
+    const html = `
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 12px;">
+            <p><strong>Layanan:</strong> ${escapeHtml(trx.layanan)}</p>
+            <p><strong>Ringkasan Beban:</strong> ${escapeHtml(trx.kuantitas)}</p>
+            <p><strong>Status Cucian:</strong> ${escapeHtml(workStatusLabel(trx.status_pengerjaan))}</p>
+            <p><strong>Metode Bayar:</strong> ${escapeHtml(metode)} (${escapeHtml(trx.status || 'Lunas')})</p>
+            <p><strong>WhatsApp:</strong> ${escapeHtml(trx.wa || '-')}</p>
+            <p><strong>Waktu:</strong> ${escapeHtml(trx.tanggal)} • ${escapeHtml(trx.waktu)}</p>
+            <p><strong>Kasir:</strong> ${escapeHtml(trx.kasir)} (${escapeHtml(trx.shift)})</p>
+        </div>
+        ${itemsBlock}
+        ${coinBlock}
+        <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 900; padding: 8px 0; border-top: 1px dashed #e2e8f0;">
+            <span>Total Tagihan:</span>
+            <span>Rp ${totalBayar.toLocaleString('id-ID')}</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-muted);">
+            <span>Dibayar (${escapeHtml(metode)}):</span>
+            <strong>Rp ${dibayar.toLocaleString('id-ID')}</strong>
+        </div>
+        ${kembalian > 0 ? `
+        <div style="display: flex; justify-content: space-between; font-size: 12.5px; color: #15803d; margin-top: 4px;">
+            <span>Kembalian:</span>
+            <strong>Rp ${kembalian.toLocaleString('id-ID')}</strong>
+        </div>` : ''}
+    `;
+
+    bodyEl.innerHTML = html;
+    openModal('modalTrxDetail');
+}
+
+function printReceiptModal() {
+    window.print();
+}
+
+// 4. Form Transaksi Baru: Live Calculator, Multi-item & Cash/QRIS
 function getAddonTotal() {
     let total = 0;
     const services = window.__ADDON_SERVICES || [];
     services.forEach(function (s) {
         const el = document.getElementById('addonInput' + s.id);
-        const qty = el ? Math.max(0, parseInt(el.value) || 0) : 0;
+        const qty = el ? Math.max(0, parseInt(el.value, 10) || 0) : 0;
         const sub = qty * s.tarif;
         const subEl = document.getElementById('addonSubtotal' + s.id);
         if (subEl) {
@@ -145,17 +294,183 @@ function getAddonTotal() {
 function changeAddon(id, delta) {
     const el = document.getElementById('addonInput' + id);
     if (!el) return;
-    let v = (parseInt(el.value) || 0) + delta;
+    let v = (parseInt(el.value, 10) || 0) + delta;
     if (v < 0) v = 0;
     el.value = v;
     el.dispatchEvent(new Event('input'));
 }
 
 function clampAddon(el) {
-    let v = parseInt(el.value) || 0;
-    if (v < 0) v = 0;
-    if (!Number.isFinite(v)) v = 0;
+    let v = parseInt(el.value, 10) || 0;
+    if (v < 0 || !Number.isFinite(v)) v = 0;
     el.value = v;
+}
+
+function addExtraServiceRow(presetId = null, presetQty = null, syncWeight = false) {
+    const container = document.getElementById('extraServicesContainer');
+    const services = window.__MAIN_SERVICES || [];
+    if (!container || !services.length) return;
+
+    const row = document.createElement('div');
+    row.className = 'extra-service-row';
+    row.dataset.syncWeight = syncWeight ? '1' : '0';
+    row.style.cssText = 'display:flex; gap:8px; align-items:center; margin-bottom:8px;';
+
+    const select = document.createElement('select');
+    select.name = 'extra_service_id[]';
+    select.className = 'form-control extra-svc-select';
+    select.style.cssText = 'flex:1; font-size:12.5px; padding:8px;';
+    services.forEach(function (s) {
+        const opt = document.createElement('option');
+        opt.value = String(s.id);
+        opt.textContent = s.nama + ' — Rp ' + Number(s.tarif).toLocaleString('id-ID') + ' (' + s.satuan + ')';
+        select.appendChild(opt);
+    });
+    if (presetId !== null && presetId !== undefined) {
+        select.value = String(presetId);
+    }
+
+    const qty = document.createElement('input');
+    qty.type = 'number';
+    qty.name = 'extra_qty[]';
+    qty.className = 'form-control extra-svc-qty';
+    qty.min = '1';
+    qty.step = '1';
+    qty.value = presetQty !== null && presetQty !== undefined ? String(presetQty) : '1';
+    const syncExtraQtyConstraint = () => {
+        const svc = services.find(item => String(item.id) === String(select.value));
+        const mode = svc ? svc.mode : 'unit';
+        if (mode === 'unit') {
+            qty.min = '1';
+            qty.step = '1';
+            if (qty.value !== '') {
+                qty.value = String(Math.max(1, Math.round(parseFloat(qty.value) || 1)));
+            }
+        } else {
+            qty.min = '0.5';
+            qty.step = '0.5';
+        }
+    };
+    syncExtraQtyConstraint();
+    qty.style.cssText = 'width:76px; text-align:center; font-weight:800; padding:8px;';
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn btn-outline';
+    removeBtn.textContent = '×';
+    removeBtn.style.cssText = 'width:36px; height:38px; padding:0; color:#dc2626;';
+    removeBtn.addEventListener('click', function () {
+        row.remove();
+        document.querySelectorAll('#comboPackageChips .chip').forEach(c => c.classList.remove('active'));
+        document.dispatchEvent(new CustomEvent('kino:recalc'));
+    });
+
+    select.addEventListener('change', function () {
+        syncExtraQtyConstraint();
+        document.querySelectorAll('#comboPackageChips .chip').forEach(c => c.classList.remove('active'));
+        document.dispatchEvent(new CustomEvent('kino:recalc'));
+    });
+    qty.addEventListener('input', function () {
+        row.dataset.syncWeight = '0';
+        document.dispatchEvent(new CustomEvent('kino:recalc'));
+    });
+
+    row.appendChild(select);
+    row.appendChild(qty);
+    row.appendChild(removeBtn);
+    container.appendChild(row);
+    document.dispatchEvent(new CustomEvent('kino:recalc'));
+}
+
+function syncAllExtraWeights(onlyFlagged = false) {
+    const qtyInput = document.getElementById('qtyInput');
+    const baseVal = qtyInput ? qtyInput.value : '1';
+    const services = window.__MAIN_SERVICES || [];
+    document.querySelectorAll('.extra-service-row').forEach(function (row) {
+        if (onlyFlagged && row.dataset.syncWeight !== '1') return;
+        const sel = row.querySelector('.extra-svc-select');
+        const qEl = row.querySelector('.extra-svc-qty');
+        if (!sel || !qEl) return;
+        const svc = services.find(item => String(item.id) === String(sel.value));
+        if (svc && svc.mode !== 'unit') {
+            qEl.value = baseVal;
+            if (!onlyFlagged) row.dataset.syncWeight = '1';
+        }
+    });
+    if (!onlyFlagged) {
+        document.dispatchEvent(new CustomEvent('kino:recalc'));
+        showToast('Berat seluruh layanan disamakan (' + baseVal + ' kg)', 'info', 2200);
+    }
+}
+
+function applyComboPackage(packageType, btnEl) {
+    const select = document.getElementById('serviceSelect');
+    const qtyInput = document.getElementById('qtyInput');
+    const container = document.getElementById('extraServicesContainer');
+    const addFoldCheckbox = document.getElementById('dropOffAddFoldCheckbox');
+    const foldWeightInput = document.getElementById('dropOffFoldWeightInput');
+    const services = window.__MAIN_SERVICES || [];
+    if (!select || !container || !services.length) return;
+
+    const dropSvc = services.find(s => Boolean(s.is_dropoff) || /drop/i.test(s.nama));
+    const keringSvc = services.find(s => /kering/i.test(s.nama) && !/cuci/i.test(s.nama) && !/drop/i.test(s.nama))
+        || services.find(s => /extra\s*dry/i.test(s.nama));
+    const lipatSvc = services.find(s => /lipat/i.test(s.nama));
+
+    if (!dropSvc || !lipatSvc) {
+        showToast('Pastikan layanan Drop Off dan Lipat aktif di Master Layanan.', 'error');
+        return;
+    }
+
+    select.value = String(dropSvc.id);
+    const currentQty = parseFloat(qtyInput ? qtyInput.value : '0') || 0;
+    const baseLoad = String(Math.max(1, Math.round(currentQty || 1)));
+    if (qtyInput) qtyInput.value = baseLoad;
+
+    container.innerHTML = '';
+    if (packageType === 'drop_kering_lipat' && keringSvc) {
+        addExtraServiceRow(keringSvc.id, String(Math.max(1, currentQty || 5)), true);
+    }
+
+    if (addFoldCheckbox) {
+        addFoldCheckbox.checked = true;
+        if (foldWeightInput && (!foldWeightInput.value || parseFloat(foldWeightInput.value) <= 0)) {
+            foldWeightInput.value = '5';
+        }
+    } else {
+        addExtraServiceRow(lipatSvc.id, String(Math.max(1, currentQty || 5)), true);
+    }
+
+    document.querySelectorAll('#quickServiceChips .chip, #comboPackageChips .chip').forEach(c => c.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+
+    document.dispatchEvent(new CustomEvent('kino:recalc'));
+    if (foldWeightInput) {
+        setTimeout(() => foldWeightInput.focus(), 50);
+    }
+    const labelPaket = (packageType === 'drop_kering_lipat' && keringSvc) ? 'Drop + Kering + Lipat' : 'Drop + Lipat';
+    showToast('Paket ' + labelPaket + ' aktif dalam 1 nota (masukkan berat Lipat kg)', 'info', 2800);
+}
+
+let kinoManualCashEdited = false;
+let kinoLatestTotalBill = 0;
+
+function setExactCash() {
+    const paidInput = document.getElementById('paidAmountInput');
+    kinoManualCashEdited = false;
+    if (paidInput) {
+        paidInput.value = kinoLatestTotalBill;
+        paidInput.dispatchEvent(new Event('input'));
+    }
+}
+
+function setCashAmount(amount) {
+    const paidInput = document.getElementById('paidAmountInput');
+    kinoManualCashEdited = true;
+    if (paidInput) {
+        paidInput.value = amount;
+        paidInput.dispatchEvent(new Event('input'));
+    }
 }
 
 function initTransactionCalculator() {
@@ -166,229 +481,452 @@ function initTransactionCalculator() {
     const qtyInput = document.getElementById('qtyInput');
     const coinWashInput = document.getElementById('coinWashInput');
     const coinDryInput = document.getElementById('coinDryInput');
+    const paidAmountInput = document.getElementById('paidAmountInput');
+    const cashPaidGroup = document.getElementById('cashPaidGroup');
+    const payChipCash = document.getElementById('payChipCash');
+    const payChipQris = document.getElementById('payChipQris');
 
     const tokenSection = document.getElementById('tokenInputSection');
     const tunaiAlertBox = document.getElementById('tunaiAlertBox');
-    
+
     const totalBillEl = document.getElementById('totalBillDisplay');
     const totalPaidEl = document.getElementById('totalPaidDisplay');
     const statusBadgeEl = document.getElementById('statusBadgeDisplay');
     const kuantitasErrorEl = document.getElementById('kuantitasErrorAlert');
 
-    // Kapasitas maksimal satu putaran mesin (kg)
-    const MAX_KG_PER_CYCLE = 7.5;
-    const WASH_COIN_RATE = 7000;
-    const DRY_COIN_RATE = 10000;
+    const rates = window.__COIN_RATES || { cuci: 7000, kering: 10000 };
+    const WASH_COIN_RATE = Number(rates.cuci || 7000);
+    const DRY_COIN_RATE = Number(rates.kering || 10000);
 
-    // Layanan berbasis blok 7,5 kg: 1 putaran menampung maksimal 7,5 kg
-    const BLOCK_SERVICES = ['cuci', 'kering', 'cuci kering', 'cuci + kering', 'cuci kering drop off'];
-    // Layanan dihitung linear per kg (tanpa pembulatan putaran)
-    const PER_KG_SERVICES = ['lipat'];
+    function computeLine(svcMeta, rawQty) {
+        const mode = svcMeta.mode || 'block';
+        const tarif = Number(svcMeta.tarif || 0);
+        const stdWeight = Number(svcMeta.std_weight || 7.5) || 7.5;
+        const coinsPerProc = Number(svcMeta.coins || 0);
+        const hasWash = Boolean(svcMeta.has_wash);
+        const hasDry = Boolean(svcMeta.has_dry);
 
-    function servicePricingMode(name, category) {
-        const n = (name || '').toLowerCase().trim();
-        if (PER_KG_SERVICES.includes(n)) return 'per_kg';
-        if (BLOCK_SERVICES.includes(n)) return 'block';
-        return 'unit';
+        let qtyVal = 0;
+        let cycles = 0;
+        let bill = 0;
+
+        if (mode === 'block') {
+            qtyVal = parseFloat(rawQty) || 0;
+            cycles = qtyVal > 0 ? Math.ceil(qtyVal / stdWeight) : 0;
+            bill = tarif * cycles;
+        } else if (mode === 'per_kg') {
+            qtyVal = parseFloat(rawQty) || 0;
+            cycles = qtyVal;
+            bill = Math.round(tarif * qtyVal);
+        } else {
+            qtyVal = Math.max(0, Math.round(parseFloat(rawQty) || 0));
+            cycles = qtyVal;
+            bill = tarif * cycles;
+        }
+
+        let washCoins = 0;
+        let dryCoins = 0;
+        if (coinsPerProc > 0 && cycles > 0) {
+            const totalItemCoins = cycles * coinsPerProc;
+            if (hasWash && hasDry) {
+                washCoins = Math.ceil(totalItemCoins / 2);
+                dryCoins = totalItemCoins - washCoins;
+            } else if (hasDry) {
+                dryCoins = totalItemCoins;
+            } else {
+                washCoins = totalItemCoins;
+            }
+        }
+
+        return { qtyVal, cycles, bill, washCoins, dryCoins, mode, stdWeight, tarif };
     }
 
-    function serviceHasWash(name) {
-        const n = (name || '').toLowerCase();
-        return n.includes('cuci');
+    function selectedPaymentMethod() {
+        const checked = form.querySelector('input[name="jenis_pembayaran"]:checked');
+        return checked ? checked.value : 'cash';
     }
 
-    function serviceHasDry(name) {
-        const n = (name || '').toLowerCase();
-        return n.includes('kering');
+    function updatePaymentChips() {
+        const method = selectedPaymentMethod();
+        if (payChipCash) payChipCash.classList.toggle('active', method === 'cash');
+        if (payChipQris) payChipQris.classList.toggle('active', method === 'qris');
+        if (cashPaidGroup) cashPaidGroup.style.display = method === 'cash' ? 'block' : 'none';
     }
 
     function calculate() {
         const option = serviceSelect.options[serviceSelect.selectedIndex];
         if (!option) return;
 
-        const rate = parseInt(option.getAttribute('data-price') || 0);
-        const category = option.getAttribute('data-category') || 'SELF_SERVICE';
-        const unit = option.getAttribute('data-unit') || 'putaran';
-        const serviceName = option.text.split('—')[0].trim();
-        const pricingMode = servicePricingMode(serviceName, category);
-        const weightBased = pricingMode === 'block';
+        const mainMeta = {
+            tarif: parseInt(option.getAttribute('data-price') || '0', 10),
+            category: option.getAttribute('data-category') || 'SELF_SERVICE',
+            unit: option.getAttribute('data-unit') || 'putaran',
+            mode: option.getAttribute('data-mode') || 'block',
+            is_dropoff: option.getAttribute('data-is-dropoff') === '1',
+            coins: parseInt(option.getAttribute('data-coins') || '0', 10),
+            std_weight: parseFloat(option.getAttribute('data-standard-weight') || '7.0'),
+            has_wash: parseInt(option.getAttribute('data-has-wash') || '0', 10) > 0,
+            has_dry: parseInt(option.getAttribute('data-has-dry') || '0', 10) > 0,
+            nama: option.text.split('—')[0].trim(),
+        };
 
+        const qtyFieldLabel = document.getElementById('qtyFieldLabel');
         const qtyUnitLabel = document.getElementById('qtyUnitLabel');
         const putaranHint = document.getElementById('putaranHint');
         const cyclesInput = document.getElementById('cyclesInput');
+        const dropOffFoldSection = document.getElementById('dropOffFoldSection');
+        const addFoldCheckbox = document.getElementById('dropOffAddFoldCheckbox');
+        const foldWeightGroup = document.getElementById('dropOffFoldWeightGroup');
+        const foldWeightInput = document.getElementById('dropOffFoldWeightInput');
+        const foldFeePreview = document.getElementById('dropOffFoldFeePreview');
+        const foldMeta = window.__FOLD_SERVICE || { nama: 'Lipat', tarif: 1500 };
 
-        let kg = 0;
-        let cycles = 0;
+        let mainCalc;
+        let dropOffFoldBill = 0;
+        let dropOffFoldKg = 0;
 
-        if (pricingMode === 'block') {
-            kg = parseFloat(qtyInput.value) || 0;
-            // Setiap 7,5 kg butuh 1 putaran; kelebihan berat menambah putaran
-            cycles = kg > 0 ? Math.ceil(kg / MAX_KG_PER_CYCLE) : 0;
-            if (qtyUnitLabel) qtyUnitLabel.textContent = 'kg';
-            qtyInput.setAttribute('step', '0.5');
-            qtyInput.setAttribute('min', '0.5');
-            if (putaranHint) {
-                if (cycles > 0) {
-                    const sisa = (cycles * MAX_KG_PER_CYCLE) - kg;
-                    putaranHint.style.display = 'block';
-                    putaranHint.innerHTML = 'Butuh <strong>' + cycles + ' putaran</strong> (maks ' +
-                        MAX_KG_PER_CYCLE.toString().replace('.', ',') + ' kg/putaran)' +
-                        (sisa > 0 ? ' &middot; sisa kapasitas ' + sisa.toFixed(1).replace('.', ',') + ' kg' : '');
-                } else {
-                    putaranHint.style.display = 'none';
-                }
+        if (mainMeta.is_dropoff) {
+            const loadCount = Math.max(0, Math.round(parseFloat(qtyInput.value) || 0));
+            const stdKg = Number(mainMeta.std_weight || 7) || 7;
+            mainCalc = {
+                qtyVal: loadCount,
+                cycles: loadCount,
+                bill: mainMeta.tarif * loadCount,
+                washCoins: 0,
+                dryCoins: 0,
+                mode: 'dropoff_load',
+                stdWeight: stdKg,
+                tarif: mainMeta.tarif,
+            };
+            if (qtyFieldLabel) {
+                qtyFieldLabel.innerHTML = 'Jumlah Load / Mesin (<span id="qtyUnitLabel">maks ' +
+                    stdKg.toString().replace('.', ',') + ' kg/load</span>) *';
             }
-        } else if (pricingMode === 'per_kg') {
-            kg = parseFloat(qtyInput.value) || 0;
-            cycles = kg;
-            if (qtyUnitLabel) qtyUnitLabel.textContent = 'kg';
-            qtyInput.setAttribute('step', '0.5');
-            qtyInput.setAttribute('min', '0.5');
-            if (putaranHint) {
-                if (kg > 0) {
-                    putaranHint.style.display = 'block';
-                    putaranHint.innerHTML = 'Dihitung <strong>' + kg.toString().replace('.', ',') + ' kg</strong> &times; ' +
-                        'Rp ' + rate.toLocaleString('id-ID') + '/kg';
-                } else {
-                    putaranHint.style.display = 'none';
-                }
-            }
-        } else {
-            kg = parseInt(qtyInput.value) || 0;
-            cycles = kg;
-            if (qtyUnitLabel) qtyUnitLabel.textContent = unit;
             qtyInput.setAttribute('step', '1');
             qtyInput.setAttribute('min', '1');
-            if (putaranHint) putaranHint.style.display = 'none';
-        }
-
-        if (cyclesInput) cyclesInput.value = cycles;
-
-        // Validation: Kuantitas > 0
-        if (kg <= 0) {
-            if (kuantitasErrorEl) kuantitasErrorEl.style.display = 'block';
-        } else {
-            if (kuantitasErrorEl) kuantitasErrorEl.style.display = 'none';
-        }
-
-        const addonTotal = getAddonTotal();
-        const mainBill = pricingMode === 'per_kg' ? Math.round(rate * kg) : rate * cycles;
-        const totalBill = mainBill + addonTotal;
-        if (totalBillEl) {
-            totalBillEl.textContent = 'Rp ' + totalBill.toLocaleString('id-ID');
-            totalBillEl.classList.remove('num-pulse');
-            void totalBillEl.offsetWidth;
-            totalBillEl.classList.add('num-pulse');
-        }
-
-        // Check if Self Service (Token) or Drop Off/Additional (Tunai)
-        if (category === 'SELF_SERVICE') {
-            if (tokenSection) tokenSection.style.display = 'block';
-            if (tunaiAlertBox) tunaiAlertBox.style.display = 'none';
-
-            const hasWash = serviceHasWash(serviceName);
-            const hasDry = serviceHasDry(serviceName);
-
-            let qtyWash = 0;
-            let qtyDry = 0;
-
-            // Koin selalu ditentukan sistem: 1 putaran = 1 koin cuci + 1 koin kering
-            qtyWash = hasWash ? cycles : 0;
-            qtyDry = hasDry ? cycles : 0;
-
-            if (coinWashInput) {
-                coinWashInput.value = qtyWash;
-                coinWashInput.readOnly = true;
-                coinWashInput.style.background = '#f1f5f9';
-                coinWashInput.style.cursor = 'not-allowed';
-            }
-            if (coinDryInput) {
-                coinDryInput.value = qtyDry;
-                coinDryInput.readOnly = true;
-                coinDryInput.style.background = '#f1f5f9';
-                coinDryInput.style.cursor = 'not-allowed';
-            }
-
-            let valWash = 0;
-            let valDry = 0;
-            let washRate = WASH_COIN_RATE;
-            let dryRate = DRY_COIN_RATE;
-
-            if (weightBased) {
-                if (hasWash && hasDry) {
-                    // Paket cuci + kering: sisa harga paket jadi porsi kering
-                    washRate = WASH_COIN_RATE;
-                    dryRate = Math.max(0, rate - WASH_COIN_RATE);
-                    valWash = washRate * qtyWash;
-                    valDry = dryRate * qtyDry;
-                } else if (hasWash) {
-                    washRate = rate;
-                    valWash = rate * qtyWash;
+            if (putaranHint) {
+                if (loadCount > 0) {
+                    const maxCap = Math.round(loadCount * stdKg * 100) / 100;
+                    putaranHint.style.display = 'block';
+                    putaranHint.innerHTML = 'Paket dasar <strong>Cuci + Kering Drop Off</strong>: <strong>' + loadCount +
+                        ' load</strong> (kapasitas maks ' + maxCap.toString().replace('.', ',') + ' kg) = <strong>Rp ' +
+                        mainCalc.bill.toLocaleString('id-ID') + '</strong>';
                 } else {
-                    dryRate = rate;
-                    valDry = rate * qtyDry;
+                    putaranHint.style.display = 'none';
+                }
+            }
+            if (dropOffFoldSection) dropOffFoldSection.style.display = 'block';
+            const foldChecked = Boolean(addFoldCheckbox && addFoldCheckbox.checked);
+            if (foldWeightGroup) foldWeightGroup.style.display = foldChecked ? 'block' : 'none';
+            if (foldWeightInput) foldWeightInput.required = foldChecked;
+            if (foldChecked && foldWeightInput) {
+                dropOffFoldKg = Math.max(0, Math.round((parseFloat(foldWeightInput.value) || 0) * 100) / 100);
+                dropOffFoldBill = dropOffFoldKg >= 0.1 ? Math.round(dropOffFoldKg * Number(foldMeta.tarif || 1500)) : 0;
+                if (foldFeePreview) {
+                    foldFeePreview.textContent = dropOffFoldKg > 0
+                        ? ('+ Rp ' + dropOffFoldBill.toLocaleString('id-ID'))
+                        : 'Rp 0';
+                }
+            } else if (foldFeePreview) {
+                foldFeePreview.textContent = 'Rp 0';
+            }
+        } else {
+            if (qtyFieldLabel) {
+                qtyFieldLabel.innerHTML = 'Kuantitas (<span id="qtyUnitLabel">kg</span>) *';
+            }
+            const nextUnitLabel = document.getElementById('qtyUnitLabel');
+            if (dropOffFoldSection) dropOffFoldSection.style.display = 'none';
+            if (foldWeightInput) foldWeightInput.required = false;
+
+            mainCalc = computeLine(mainMeta, qtyInput.value);
+
+            if (mainMeta.mode === 'block') {
+                if (nextUnitLabel) nextUnitLabel.textContent = 'kg';
+                qtyInput.setAttribute('step', '0.5');
+                qtyInput.setAttribute('min', '0.5');
+                if (putaranHint) {
+                    if (mainCalc.cycles > 0) {
+                        const sisa = (mainCalc.cycles * mainCalc.stdWeight) - mainCalc.qtyVal;
+                        putaranHint.style.display = 'block';
+                        putaranHint.innerHTML = 'Butuh <strong>' + mainCalc.cycles + ' putaran</strong> (maks ' +
+                            mainCalc.stdWeight.toString().replace('.', ',') + ' kg/putaran)' +
+                            (sisa > 0 ? ' &middot; sisa kapasitas ' + sisa.toFixed(1).replace('.', ',') + ' kg' : '');
+                    } else {
+                        putaranHint.style.display = 'none';
+                    }
+                }
+            } else if (mainMeta.mode === 'per_kg') {
+                if (nextUnitLabel) nextUnitLabel.textContent = 'kg';
+                qtyInput.setAttribute('step', '0.5');
+                qtyInput.setAttribute('min', '0.5');
+                if (putaranHint) {
+                    if (mainCalc.qtyVal > 0) {
+                        putaranHint.style.display = 'block';
+                        putaranHint.innerHTML = 'Dihitung <strong>' + mainCalc.qtyVal.toString().replace('.', ',') + ' kg</strong> &times; Rp ' +
+                            mainMeta.tarif.toLocaleString('id-ID') + '/kg';
+                    } else {
+                        putaranHint.style.display = 'none';
+                    }
                 }
             } else {
-                valWash = qtyWash * WASH_COIN_RATE;
-                valDry = qtyDry * DRY_COIN_RATE;
+                if (nextUnitLabel) nextUnitLabel.textContent = mainMeta.unit;
+                qtyInput.setAttribute('step', '1');
+                qtyInput.setAttribute('min', '1');
+                if (putaranHint) putaranHint.style.display = 'none';
             }
+        }
 
-            const washRateEl = document.getElementById('coinWashRate');
-            const dryRateEl = document.getElementById('coinDryRate');
-            if (washRateEl) washRateEl.textContent = '@ Rp ' + washRate.toLocaleString('id-ID') + ' / pcs';
-            if (dryRateEl) dryRateEl.textContent = '@ Rp ' + dryRate.toLocaleString('id-ID') + ' / pcs';
+        if (cyclesInput) cyclesInput.value = mainCalc.cycles;
+        if (kuantitasErrorEl) kuantitasErrorEl.style.display = mainCalc.qtyVal <= 0 ? 'block' : 'none';
 
-            document.getElementById('subtotalWashDisplay').textContent = 'Rp ' + valWash.toLocaleString('id-ID');
-            document.getElementById('subtotalDryDisplay').textContent = 'Rp ' + valDry.toLocaleString('id-ID');
-
-            const totalPaid = totalBill;
-            if (totalPaidEl) totalPaidEl.textContent = 'Rp ' + totalPaid.toLocaleString('id-ID');
-
-            const diff = totalPaid - totalBill;
-            if (statusBadgeEl) {
-                if (totalBill === 0 && totalPaid === 0) {
-                    statusBadgeEl.className = 'badge';
-                    statusBadgeEl.style.background = '#e2e8f0';
-                    statusBadgeEl.style.color = '#475569';
-                    statusBadgeEl.textContent = 'Menunggu input';
-                } else if (diff < 0) {
-                    statusBadgeEl.className = 'badge badge-kurang';
-                    statusBadgeEl.textContent = 'Kurang Rp ' + Math.abs(diff).toLocaleString('id-ID');
-                } else if (diff === 0) {
-                    statusBadgeEl.className = 'badge badge-lunas';
-                    statusBadgeEl.textContent = 'Lunas (pas)';
-                } else {
-                    statusBadgeEl.className = 'badge badge-lunas';
-                    statusBadgeEl.textContent = 'Lunas (lebih Rp ' + diff.toLocaleString('id-ID') + ')';
-                }
+        let extraBill = 0;
+        let extraWash = 0;
+        let extraDry = 0;
+        const invoiceLines = [];
+        const formatLineDesc = (calcRes, unitLbl) => {
+            if (calcRes.mode === 'dropoff_load') {
+                const maxCap = Math.round(calcRes.cycles * calcRes.stdWeight * 100) / 100;
+                return calcRes.cycles + ' load (maks ' + maxCap.toString().replace('.', ',') + ' kg)';
             }
+            if (calcRes.mode === 'block') {
+                return calcRes.qtyVal.toString().replace('.', ',') + ' kg (' + calcRes.cycles + ' putaran)';
+            }
+            if (calcRes.mode === 'per_kg') {
+                return calcRes.qtyVal.toString().replace('.', ',') + ' kg';
+            }
+            return calcRes.cycles + ' ' + unitLbl;
+        };
+        const formatCoinTag = (w, d) => {
+            const parts = [];
+            if (w > 0) parts.push(w + ' Coin Cuci');
+            if (d > 0) parts.push(d + ' Coin Kering');
+            return parts.join(' + ');
+        };
+        if (mainCalc.qtyVal > 0) {
+            invoiceLines.push({
+                nama: mainMeta.nama,
+                qtyDesc: formatLineDesc(mainCalc, mainMeta.unit),
+                coinsDesc: formatCoinTag(mainCalc.washCoins, mainCalc.dryCoins),
+                bill: mainCalc.bill
+            });
+        }
+        if (mainMeta.is_dropoff && addFoldCheckbox && addFoldCheckbox.checked) {
+            invoiceLines.push({
+                nama: 'Tambah ' + (foldMeta.nama || 'Lipat'),
+                qtyDesc: dropOffFoldKg >= 0.1
+                    ? (dropOffFoldKg.toString().replace('.', ',') + ' kg × Rp ' + Number(foldMeta.tarif || 1500).toLocaleString('id-ID') + '/kg')
+                    : 'Masukkan berat timbangan (kg)',
+                coinsDesc: '',
+                bill: dropOffFoldBill
+            });
+        }
+
+        const serviceLookup = {};
+        (window.__MAIN_SERVICES || []).forEach(s => { serviceLookup[String(s.id)] = s; });
+        const extraRows = document.querySelectorAll('.extra-service-row');
+        extraRows.forEach(function (row) {
+            const sel = row.querySelector('.extra-svc-select');
+            const qEl = row.querySelector('.extra-svc-qty');
+            if (!sel || !qEl) return;
+            const svc = serviceLookup[String(sel.value)];
+            if (!svc) return;
+            const c = computeLine(svc, qEl.value);
+            extraBill += c.bill;
+            extraWash += c.washCoins;
+            extraDry += c.dryCoins;
+            if (c.qtyVal > 0) {
+                invoiceLines.push({
+                    nama: svc.nama,
+                    qtyDesc: formatLineDesc(c, svc.satuan || 'item'),
+                    coinsDesc: formatCoinTag(c.washCoins, c.dryCoins),
+                    bill: c.bill
+                });
+            }
+        });
+
+        let addonTotal = 0;
+        (window.__ADDON_SERVICES || []).forEach(function (a) {
+            const el = document.getElementById('addonInput' + a.id);
+            const qty = el ? Math.max(0, parseInt(el.value, 10) || 0) : 0;
+            const sub = qty * Number(a.tarif || 0);
+            const subEl = document.getElementById('addonSubtotal' + a.id);
+            if (subEl) {
+                subEl.textContent = 'Rp ' + sub.toLocaleString('id-ID');
+                subEl.style.color = qty > 0 ? 'var(--text-main)' : 'var(--text-muted)';
+            }
+            if (qty > 0) {
+                addonTotal += sub;
+                invoiceLines.push({
+                    nama: a.nama,
+                    qtyDesc: qty + ' ' + (a.satuan || 'pcs'),
+                    coinsDesc: '',
+                    bill: sub
+                });
+            }
+        });
+        const addonTotEl = document.getElementById('addonTotalDisplay');
+        if (addonTotEl) addonTotEl.textContent = 'Rp ' + addonTotal.toLocaleString('id-ID');
+
+        const btnSyncWeight = document.getElementById('btnSyncExtraWeight');
+        const comboHint = document.getElementById('comboPackageHint');
+        if (btnSyncWeight) btnSyncWeight.style.display = extraRows.length > 0 ? 'inline-flex' : 'none';
+        if (comboHint) comboHint.style.display = extraRows.length > 0 ? 'block' : 'none';
+
+        const totalBill = mainCalc.bill + dropOffFoldBill + extraBill + addonTotal;
+        kinoLatestTotalBill = totalBill;
+
+        const breakdownListEl = document.getElementById('invoiceBreakdownList');
+        const countBadgeEl = document.getElementById('invoiceItemCountBadge');
+        if (countBadgeEl) {
+            countBadgeEl.textContent = invoiceLines.length + ' item';
+        }
+        if (breakdownListEl) {
+            if (!invoiceLines.length) {
+                breakdownListEl.innerHTML = '<div style="color:var(--text-muted);">Belum ada item layanan terpilih.</div>';
+            } else {
+                breakdownListEl.innerHTML = invoiceLines.map(function (ln, idx) {
+                    const metaParts = [ln.qtyDesc];
+                    if (ln.coinsDesc) metaParts.push(ln.coinsDesc);
+                    return '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:4px 0;' +
+                        (idx > 0 ? ' border-top:1px dashed #e2e8f0;' : '') + '">' +
+                        '<div><strong>' + (idx + 1) + '. ' + escapeHtml(ln.nama) + '</strong>' +
+                        '<div style="font-size:11px; color:var(--text-muted);">' + escapeHtml(metaParts.join(' • ')) + '</div></div>' +
+                        '<strong style="white-space:nowrap;">Rp ' + ln.bill.toLocaleString('id-ID') + '</strong>' +
+                        '</div>';
+                }).join('');
+            }
+        }
+
+        if (totalBillEl) {
+            totalBillEl.textContent = 'Rp ' + totalBill.toLocaleString('id-ID');
+        }
+
+        const totalWashCoins = mainCalc.washCoins + extraWash;
+        const totalDryCoins = mainCalc.dryCoins + extraDry;
+
+        if (totalWashCoins > 0 || totalDryCoins > 0) {
+            if (tokenSection) tokenSection.style.display = 'block';
+            if (tunaiAlertBox) tunaiAlertBox.style.display = 'none';
         } else {
-            // Drop Off or Additional -> Tunai (tidak memakai koin mesin)
             if (tokenSection) tokenSection.style.display = 'none';
             if (tunaiAlertBox) tunaiAlertBox.style.display = 'block';
+        }
 
-            if (coinWashInput) coinWashInput.value = 0;
-            if (coinDryInput) coinDryInput.value = 0;
+        if (coinWashInput) coinWashInput.value = totalWashCoins;
+        if (coinDryInput) coinDryInput.value = totalDryCoins;
 
-            if (totalPaidEl) totalPaidEl.textContent = 'Rp ' + totalBill.toLocaleString('id-ID');
+        const washRateEl = document.getElementById('coinWashRate');
+        const dryRateEl = document.getElementById('coinDryRate');
+        if (washRateEl) washRateEl.textContent = '@ Rp ' + WASH_COIN_RATE.toLocaleString('id-ID') + ' / pcs';
+        if (dryRateEl) dryRateEl.textContent = '@ Rp ' + DRY_COIN_RATE.toLocaleString('id-ID') + ' / pcs';
 
-            if (statusBadgeEl) {
+        const subWashEl = document.getElementById('subtotalWashDisplay');
+        const subDryEl = document.getElementById('subtotalDryDisplay');
+        if (subWashEl) subWashEl.textContent = 'Rp ' + (totalWashCoins * WASH_COIN_RATE).toLocaleString('id-ID');
+        if (subDryEl) subDryEl.textContent = 'Rp ' + (totalDryCoins * DRY_COIN_RATE).toLocaleString('id-ID');
+
+        updatePaymentChips();
+        const method = selectedPaymentMethod();
+        const qrisCoinNotice = document.getElementById('qrisCoinNotice');
+        const qrisCoinCountText = document.getElementById('qrisCoinCountText');
+        const sumCoins = totalWashCoins + totalDryCoins;
+        if (qrisCoinNotice) {
+            qrisCoinNotice.style.display = (method === 'qris' && sumCoins > 0) ? 'block' : 'none';
+        }
+        if (qrisCoinCountText && sumCoins > 0) {
+            const coinParts = [];
+            if (totalWashCoins > 0) coinParts.push(totalWashCoins + ' Cuci');
+            if (totalDryCoins > 0) coinParts.push(totalDryCoins + ' Kering');
+            qrisCoinCountText.textContent = sumCoins + ' koin mesin (' + coinParts.join(' + ') + ')';
+        }
+        let totalPaid = totalBill;
+
+        if (method === 'qris') {
+            if (paidAmountInput) paidAmountInput.value = totalBill;
+            totalPaid = totalBill;
+        } else if (paidAmountInput) {
+            if (!kinoManualCashEdited) {
+                paidAmountInput.value = totalBill;
+            }
+            totalPaid = parseInt(paidAmountInput.value, 10) || 0;
+        }
+
+        if (totalPaidEl) totalPaidEl.textContent = 'Rp ' + totalPaid.toLocaleString('id-ID');
+
+        const diff = totalPaid - totalBill;
+        if (statusBadgeEl) {
+            if (totalBill === 0) {
+                statusBadgeEl.className = 'badge';
+                statusBadgeEl.style.background = '#e2e8f0';
+                statusBadgeEl.style.color = '#475569';
+                statusBadgeEl.textContent = 'Menunggu input';
+            } else if (method === 'qris') {
+                statusBadgeEl.className = 'badge badge-token';
+                statusBadgeEl.textContent = 'Lunas (QRIS Pas)';
+            } else if (diff < 0) {
+                statusBadgeEl.className = 'badge badge-kurang';
+                statusBadgeEl.textContent = 'Kurang Rp ' + Math.abs(diff).toLocaleString('id-ID');
+            } else if (diff === 0) {
                 statusBadgeEl.className = 'badge badge-lunas';
-                statusBadgeEl.textContent = 'Lunas (Tunai)';
+                statusBadgeEl.textContent = 'Lunas (Uang Pas)';
+            } else {
+                statusBadgeEl.className = 'badge badge-lunas';
+                statusBadgeEl.textContent = 'Lunas • Kembalian Rp ' + diff.toLocaleString('id-ID');
             }
         }
     }
 
     serviceSelect.addEventListener('change', () => {
+        kinoManualCashEdited = false;
+        const opt = serviceSelect.options[serviceSelect.selectedIndex];
+        if (opt && opt.getAttribute('data-is-dropoff') === '1') {
+            const cur = parseFloat(qtyInput.value) || 0;
+            qtyInput.value = String(Math.max(1, Math.round(cur || 1)));
+        }
         calculate();
         syncActiveServiceChipFromSelect();
     });
-    qtyInput.addEventListener('input', calculate);
-    document.querySelectorAll('[id^="addonInput"]').forEach(function (el) {
+    const addFoldCheckboxEl = document.getElementById('dropOffAddFoldCheckbox');
+    const foldWeightInputEl = document.getElementById('dropOffFoldWeightInput');
+    if (addFoldCheckboxEl) {
+        addFoldCheckboxEl.addEventListener('change', function () {
+            calculate();
+            if (this.checked && foldWeightInputEl) {
+                setTimeout(() => foldWeightInputEl.focus(), 40);
+            }
+        });
+    }
+    if (foldWeightInputEl) {
+        foldWeightInputEl.addEventListener('input', calculate);
+    }
+    qtyInput.addEventListener('input', function () {
+        syncAllExtraWeights(true);
+        calculate();
+    });
+    document.querySelectorAll('[id^="addonInput"]').forEach(el => {
         el.addEventListener('input', calculate);
     });
-    if (coinWashInput) coinWashInput.addEventListener('input', calculate);
-    if (coinDryInput) coinDryInput.addEventListener('input', calculate);
+    if (paidAmountInput) {
+        paidAmountInput.addEventListener('input', function () {
+            kinoManualCashEdited = true;
+            calculate();
+        });
+    }
+    form.querySelectorAll('input[name="jenis_pembayaran"]').forEach(radio => {
+        radio.addEventListener('change', function () {
+            kinoManualCashEdited = false;
+            calculate();
+        });
+    });
+    document.addEventListener('kino:recalc', calculate);
+
+    if (Array.isArray(window.__POSTED_EXTRAS) && window.__POSTED_EXTRAS.length) {
+        window.__POSTED_EXTRAS.forEach(item => addExtraServiceRow(item.id, item.qty));
+    }
+    if (window.__POSTED_PAID !== null && window.__POSTED_PAID !== undefined && paidAmountInput) {
+        kinoManualCashEdited = true;
+        paidAmountInput.value = window.__POSTED_PAID;
+    }
 
     calculate();
     syncActiveServiceChipFromSelect();
@@ -397,16 +935,34 @@ function initTransactionCalculator() {
         const qty = parseFloat(qtyInput.value) || 0;
         const name = document.getElementById('inputPelangganNama').value.trim();
         const wa = document.getElementById('inputPelangganWA').value.trim();
+        const method = selectedPaymentMethod();
+        const paid = method === 'qris' ? kinoLatestTotalBill : (parseInt(paidAmountInput?.value || '0', 10) || 0);
 
         if (qty <= 0 || !name || !wa) {
             e.preventDefault();
             if (qty <= 0 && kuantitasErrorEl) kuantitasErrorEl.style.display = 'block';
             showToast('Lengkapi nama, WA, dan kuantitas', 'error');
+            return;
+        }
+        const opt = serviceSelect.options[serviceSelect.selectedIndex];
+        const isDropMain = Boolean(opt && opt.getAttribute('data-is-dropoff') === '1');
+        if (isDropMain && addFoldCheckboxEl && addFoldCheckboxEl.checked) {
+            const fw = parseFloat(foldWeightInputEl?.value || '0') || 0;
+            if (fw < 0.1) {
+                e.preventDefault();
+                if (foldWeightInputEl) foldWeightInputEl.focus();
+                showToast('Masukkan berat Lipat minimal 0,1 kg (contoh: 3.2)', 'error');
+                return;
+            }
+        }
+        if (paid < kinoLatestTotalBill) {
+            e.preventDefault();
+            showToast('Uang diterima kurang dari total tagihan', 'error');
         }
     });
 }
 
-// 5. Autocomplete Pelanggan & Member Selection (K2b, K2c)
+// 5. Autocomplete Pelanggan & Member Selection
 function initCustomerAutocomplete() {
     const input = document.getElementById('inputPelangganNama');
     const waInput = document.getElementById('inputPelangganWA');
@@ -428,21 +984,24 @@ function initCustomerAutocomplete() {
         if (matches.length > 0) {
             suggestBox.innerHTML = '';
             matches.forEach(m => {
+                const nama = m.nama || m.nama_pelanggan || '';
+                const wa = m.wa || m.no_hp || '';
+                const kode = m.kode_kartu || '';
                 const item = document.createElement('div');
                 item.style.padding = '10px 14px';
                 item.style.cursor = 'pointer';
                 item.style.borderBottom = '1px solid #f1f5f9';
                 item.innerHTML = `
-                    <div style="font-weight:700; font-size:13px; color:#0f172a;">${m.nama} <span style="font-size:11px; color:#2563eb;">(${m.kode_kartu})</span></div>
-                    <div style="font-size:11px; color:#64748b;">${m.wa} • ${m.is_member ? 'Member' : 'Non-Member'}</div>
+                    <div style="font-weight:700; font-size:13px; color:#0f172a;">${escapeHtml(nama)} <span style="font-size:11px; color:#2563eb;">(${escapeHtml(kode)})</span></div>
+                    <div style="font-size:11px; color:#64748b;">${escapeHtml(wa)} • ${m.has_account ? 'Akun Aktif' : 'Member Kartu'}</div>
                 `;
                 item.addEventListener('click', function () {
-                    input.value = m.nama;
-                    if (waInput) waInput.value = m.wa;
+                    input.value = nama;
+                    if (waInput) waInput.value = wa;
                     suggestBox.style.display = 'none';
                     if (selectedBadge) {
                         selectedBadge.style.display = 'block';
-                        selectedBadge.innerHTML = `Pelanggan Terpilih: <strong>${m.nama}</strong> (${m.kode_kartu})`;
+                        selectedBadge.innerHTML = `Pelanggan Terpilih: <strong>${escapeHtml(nama)}</strong> (${escapeHtml(kode)})`;
                     }
                 });
                 suggestBox.appendChild(item);
@@ -467,7 +1026,6 @@ function selectServiceByCategory(categoryKeyword, btnEl) {
     const cat = categoryKeyword.toLowerCase().trim();
     let targetIndex = -1;
 
-    // Prioritas 1: Pencocokan nama layanan persis (sebelum tanda '—')
     for (let i = 0; i < select.options.length; i++) {
         const optText = select.options[i].text.toLowerCase();
         const optName = optText.split('—')[0].trim();
@@ -477,7 +1035,6 @@ function selectServiceByCategory(categoryKeyword, btnEl) {
         }
     }
 
-    // Prioritas 2: Substring matching dengan proteksi agar 'cuci' tidak salah pilih 'cuci kering'
     if (targetIndex === -1) {
         for (let i = 0; i < select.options.length; i++) {
             const optText = select.options[i].text.toLowerCase();
@@ -494,10 +1051,8 @@ function selectServiceByCategory(categoryKeyword, btnEl) {
         select.selectedIndex = targetIndex;
     }
 
-    // Pindahkan style aktif (warna biru) ke tombol yang ditekan
     updateActiveServiceChip(btnEl || cat);
-
-    // Memicu event change agar kalkulator dan tampilan total sinkron seketika
+    document.querySelectorAll('#comboPackageChips .chip').forEach(c => c.classList.remove('active'));
     select.dispatchEvent(new Event('change'));
 }
 
@@ -571,21 +1126,23 @@ function changeQty(delta) {
     const input = document.getElementById('qtyInput');
     if (!input) return;
     const step = parseFloat(input.getAttribute('step')) || 1;
+    const minAttr = parseFloat(input.getAttribute('min'));
+    const minVal = Number.isFinite(minAttr) ? minAttr : 0;
     let val = (parseFloat(input.value) || 0) + (delta * step);
-    if (val < 0) val = 0;
+    if (val < minVal) val = minVal;
     val = Math.round(val * 100) / 100;
     input.value = val;
     input.dispatchEvent(new Event('input'));
 }
 
 // ==========================================================================
-// 6. DYNAMIC QR CODE GENERATOR (Real SVG / Canvas Generation)
+// 6. DYNAMIC QR CODE GENERATOR
 // ==========================================================================
 function generateQRCode(containerId, textToEncode) {
     const container = document.getElementById(containerId);
     if (!container) return;
 
-    container.innerHTML = ''; // Clear previous
+    container.innerHTML = '';
 
     if (typeof QRCode !== 'undefined') {
         new QRCode(container, {
@@ -597,27 +1154,23 @@ function generateQRCode(containerId, textToEncode) {
             correctLevel: QRCode.CorrectLevel.H
         });
     } else {
-        // Fallback display
-        container.innerHTML = `<div style="font-family:monospace; font-weight:800; font-size:16px; padding:20px; color:#1e3a8a;">[QR: ${textToEncode}]</div>`;
+        container.innerHTML = `<div style="font-family:monospace; font-weight:800; font-size:16px; padding:20px; color:#1e3a8a;">[QR: ${escapeHtml(textToEncode)}]</div>`;
     }
 }
 
-// In Kasir Pelanggan list: View member's dynamic QR card (M7)
 function viewMemberCard(m) {
     const nameEl = document.getElementById('cardMemberName');
     const idEl = document.getElementById('cardMemberId');
-    if (nameEl) nameEl.textContent = m.nama;
-    if (idEl) idEl.textContent = m.kode_kartu;
+    if (nameEl) nameEl.textContent = m.nama || '';
+    if (idEl) idEl.textContent = m.kode_kartu || '';
 
-    // Dynamically generate the real QR code for this specific member!
-    generateQRCode('modalMemberQrContainer', m.kode_kartu);
+    generateQRCode('modalMemberQrContainer', m.kode_kartu || '');
     openModal('modalMemberCard');
 }
 
-// In Pelanggan Home: View user's own dynamic QR card (C2)
 function handleOpenCustomerQR(customCode) {
-    const code = customCode || window.__CURRENT_MEMBER_CODE || 'KC-P-0001';
-    const name = window.__CURRENT_MEMBER_NAME || 'Budi Santoso';
+    const code = customCode || window.__CURRENT_MEMBER_CODE || '';
+    const name = window.__CURRENT_MEMBER_NAME || 'Pelanggan';
 
     const nameEl = document.getElementById('custModalName');
     const idEl = document.getElementById('custModalId');
@@ -631,8 +1184,8 @@ function handleOpenCustomerQR(customCode) {
 function initCustomerPageQR() {
     const container = document.getElementById('customerQrContainer');
     if (container) {
-        const code = window.__CURRENT_MEMBER_CODE || 'KC-P-0001';
-        const name = window.__CURRENT_MEMBER_NAME || 'Budi Santoso';
+        const code = window.__CURRENT_MEMBER_CODE || '';
+        const name = window.__CURRENT_MEMBER_NAME || 'Pelanggan';
 
         const nameEl = document.getElementById('custModalName');
         const idEl = document.getElementById('custModalId');
@@ -644,21 +1197,19 @@ function initCustomerPageQR() {
 }
 
 // ==========================================================================
-// 7. REAL QR CODE SCANNER (Webcam Camera + Fallback M1c + Simulation)
+// 7. REAL QR CODE SCANNER
 // ==========================================================================
 let html5QrScannerInstance = null;
 
 function startLiveCameraScanner() {
     const readerDiv = document.getElementById('cameraReader');
     const statusText = document.getElementById('qrStatusText');
-    const manualInput = document.getElementById('qrManualInput');
 
     if (!readerDiv) return;
 
-    // Reset status
     if (statusText) {
         statusText.style.color = '#ea580c';
-        statusText.innerHTML = 'Arahkan QR ke kamera...';
+        statusText.textContent = 'Arahkan QR ke kamera...';
     }
 
     if (typeof Html5Qrcode !== 'undefined') {
@@ -668,24 +1219,15 @@ function startLiveCameraScanner() {
 
         html5QrScannerInstance.start(
             { facingMode: "environment" },
-            {
-                fps: 10,
-                qrbox: { width: 170, height: 170 }
-            },
+            { fps: 10, qrbox: { width: 170, height: 170 } },
             (decodedText) => {
-                // SUCCESS: Scanned a real QR Code!
-                console.log("Scanned QR:", decodedText);
                 onQrScanSuccess(decodedText);
             },
-            (error) => {
-                // scanning frame (silent)
-            }
-        ).catch(err => {
-            console.log("Camera access notice:", err);
-            // Fallback (Figma M1c: Kamera gagal / izin ditolak)
+            () => {}
+        ).catch(() => {
             if (statusText) {
                 statusText.style.color = '#dc2626';
-                statusText.innerHTML = 'Tidak bisa akses kamera (Permission denied / Tanpa webcam). Gunakan input manual atau tombol simulasi di bawah:';
+                statusText.textContent = 'Tidak bisa akses kamera. Gunakan input kode kartu atau nomor WA di bawah:';
             }
         });
     }
@@ -693,9 +1235,7 @@ function startLiveCameraScanner() {
 
 function stopLiveCameraScanner() {
     if (html5QrScannerInstance && html5QrScannerInstance.isScanning) {
-        html5QrScannerInstance.stop().then(() => {
-            console.log("Camera scanner stopped.");
-        }).catch(err => console.log(err));
+        html5QrScannerInstance.stop().catch(() => {});
     }
 }
 
@@ -712,21 +1252,15 @@ function onQrScanSuccess(code) {
     }
     if (statusText) {
         statusText.style.color = '#16a34a';
-        statusText.innerHTML = `Terbaca: <strong>${code}</strong>`;
+        statusText.innerHTML = `Terbaca: <strong>${escapeHtml(code)}</strong>`;
     }
     if (manualInput) {
         manualInput.value = code;
     }
 
-    // Auto apply if matched
     setTimeout(() => {
         applyScannedCode();
     }, 400);
-}
-
-// Quick simulation buttons for demo / testing
-function simulateQrScanSuccess(sampleCode = 'KC-P-0001') {
-    onQrScanSuccess(sampleCode);
 }
 
 async function applyScannedCode() {
@@ -736,10 +1270,12 @@ async function applyScannedCode() {
         return;
     }
     const code = manualInput.value.trim();
-    
-    // Find customer by code from live session or live Supabase API
+
     const members = window.__LIVE_MEMBERS || window.__MOCK_MEMBERS || [];
-    let matched = members.find(m => (m.kode_kartu && m.kode_kartu.toLowerCase() === code.toLowerCase()) || (m.wa && m.wa === code));
+    let matched = members.find(m =>
+        (m.kode_kartu && m.kode_kartu.toLowerCase() === code.toLowerCase())
+        || (m.wa && m.wa === code)
+    );
 
     if (!matched && window.KinoAPI) {
         try {
@@ -765,12 +1301,11 @@ async function applyScannedCode() {
             inputWA.value = waMember;
             if (selectedBadge) {
                 selectedBadge.style.display = 'block';
-                selectedBadge.innerHTML = `Member Terpilih: <strong>${namaMember}</strong> (${kodeMember})`;
+                selectedBadge.innerHTML = `Member Terpilih: <strong>${escapeHtml(namaMember)}</strong> (${escapeHtml(kodeMember)})`;
             }
             closeModal('modalScanQr');
             showToast(`QR ${kodeMember} (${namaMember}) berhasil diverifikasi!`, 'success');
         } else {
-            // Jika discan langsung dari Dashboard Kasir, langsung arahkan ke transaksi baru dengan data member terisi
             closeModal('modalScanQr');
             showToast(`Member terdeteksi: ${namaMember}. Membuka transaksi...`, 'success');
             setTimeout(() => {
@@ -783,30 +1318,22 @@ async function applyScannedCode() {
 }
 
 // ==========================================================================
-// 8. REAL DATA CSV EXPORTER (Audit Feature for Owner Laporan & Presensi)
+// 8. REAL DATA CSV EXPORTER
 // ==========================================================================
 function downloadCSV(filename, rows) {
+    const delimiter = ';';
     const processRow = function (row) {
-        let finalVal = '';
-        for (let j = 0; j < row.length; j++) {
-            let innerValue = (row[j] === null || row[j] === undefined) ? '' : row[j].toString();
-            if (row[j] instanceof Date) {
-                innerValue = row[j].toLocaleString();
-            }
-            let result = innerValue.replace(/"/g, '""');
-            if (result.search(/("|,|\n)/g) >= 0)
-                result = '"' + result + '"';
-            if (j > 0)
-                finalVal += ',';
-            finalVal += result;
-        }
-        return finalVal + '\r\n';
+        return (row || []).map(value => {
+            if (value === null || value === undefined) return '';
+            const text = value instanceof Date ? value.toLocaleString('id-ID') : String(value);
+            const safeText = /^[\s]*[=+\-@]/.test(text) ? "'" + text : text;
+            return /[";\r\n]/.test(safeText)
+                ? '"' + safeText.replace(/"/g, '""') + '"'
+                : safeText;
+        }).join(delimiter) + '\r\n';
     };
 
-    let csvFile = '';
-    for (let i = 0; i < rows.length; i++) {
-        csvFile += processRow(rows[i]);
-    }
+    const csvFile = '\uFEFFsep=;' + '\r\n' + rows.map(processRow).join('');
 
     const blob = new Blob([csvFile], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement("a");
@@ -818,8 +1345,13 @@ function downloadCSV(filename, rows) {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
         showToast('File ' + filename + ' berhasil diunduh', 'success');
     }
+}
+
+function csvText(value) {
+    return value === null || value === undefined || value === '' ? '' : "'" + String(value);
 }
 
 function exportLaporanTransactionsCSV() {
@@ -832,21 +1364,22 @@ function exportLaporanTransactionsCSV() {
     }
 
     const rows = [
-        ['ID Invoice', 'Pelanggan', 'WhatsApp', 'Layanan', 'Kuantitas', 'Total Biaya', 'Total Bayar', 'Metode', 'Status', 'Kasir', 'Shift', 'Tanggal', 'Waktu']
+        ['ID Invoice', 'Pelanggan', 'WhatsApp', 'Layanan', 'Kuantitas', 'Total Biaya', 'Total Bayar', 'Metode', 'Status Bayar', 'Status Cucian', 'Kasir', 'Shift', 'Tanggal', 'Waktu']
     ];
 
     txs.forEach(t => {
         const totalBayar = t.total_bayar ?? t.total_biaya ?? 0;
         rows.push([
-            t.id ?? '',
+            csvText(t.id),
             t.pelanggan ?? '',
-            t.wa ?? '',
+            csvText(t.wa),
             t.layanan ?? '',
             t.kuantitas ?? '',
             t.total_biaya ?? totalBayar,
             totalBayar,
             t.metode ?? '',
             t.status ?? 'Lunas',
+            workStatusLabel(t.status_pengerjaan),
             t.kasir ?? '',
             t.shift ?? '',
             t.tanggal ?? '',
@@ -857,20 +1390,122 @@ function exportLaporanTransactionsCSV() {
     const stamp = new Date().toISOString().slice(0, 10);
     const periodeSlug = String(periode).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
     downloadCSV('Laporan_Transaksi_Kino_' + periodeSlug + '_' + stamp + '.csv', rows);
-    showToast('Laporan ' + periode + ' berhasil diunduh (' + txs.length + ' transaksi)', 'success');
 }
 
-
 function exportPresensiCSV() {
-    const logs = window.__MOCK_PRESENSI || [];
+    const logs = window.__CURRENT_PRESENSI_LOGS || window.__LIVE_PRESENSI || window.__MOCK_PRESENSI || [];
+    const periode = window.__CURRENT_PRESENSI_PERIODE || 'Semua';
+
+    if (!logs.length) {
+        showToast('Belum ada log presensi pada periode ini untuk diekspor', 'error', 3500);
+        return;
+    }
+
     const rows = [
-        ['ID Presensi', 'Nama Kasir', 'Shift', 'Tanggal', 'Jam Masuk', 'Jam Keluar', 'Status']
+        ['ID Presensi', 'Nama Kasir', 'Shift', 'Tanggal', 'Jadwal Mulai', 'Jam Masuk', 'Jam Keluar', 'Status', 'Status Kehadiran', 'Terlambat (Menit)', 'Omzet Total', 'Omzet Cash', 'Omzet QRIS', 'Kas Sistem (Cash)', 'Kas Fisik', 'Selisih Kas', 'Catatan']
     ];
     logs.forEach(l => {
+        const menitTerlambat = l.menit_terlambat !== null && l.menit_terlambat !== undefined ? l.menit_terlambat : '';
+        const kasFisik = l.total_fisik !== null && l.total_fisik !== undefined ? l.total_fisik : '';
+        const selisihKas = l.selisih !== null && l.selisih !== undefined ? l.selisih : '';
         rows.push([
-            l.id, l.kasir, l.shift, l.tanggal, l.jam_masuk, l.jam_keluar || '-', l.status
+            csvText(l.id),
+            l.kasir ?? '',
+            l.shift ?? '',
+            l.tanggal ?? '',
+            l.jadwal_mulai ?? '',
+            l.jam_masuk ?? '',
+            l.jam_keluar || '-',
+            l.status ?? '',
+            l.status_kehadiran ?? '',
+            menitTerlambat,
+            l.total_omzet ?? '',
+            l.total_cash ?? '',
+            l.total_qris ?? '',
+            l.total_sistem ?? '',
+            kasFisik,
+            selisihKas,
+            l.catatan ?? ''
         ]);
     });
-    downloadCSV('Presensi_Kasir_Kino_' + new Date().toISOString().slice(0,10) + '.csv', rows);
-    showToast('Log presensi berhasil diexport ke CSV', 'success');
+    const periodeSlug = String(periode).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+    downloadCSV('Presensi_Kasir_Kino_' + periodeSlug + '_' + new Date().toISOString().slice(0, 10) + '.csv', rows);
+}
+
+// ==========================================================================
+// 9. REKAP DROP OFF HARIAN: SALIN FORMAT WA & EXPORT CSV
+// ==========================================================================
+function buildDropOffWaText(dateDdMm, groups) {
+    const lines = ['data drop off ' + String(dateDdMm || '')];
+    (groups || []).forEach(function (g, idx) {
+        if (idx > 0) lines.push('');
+        lines.push(String(g.nama_kasir || 'Kasir'));
+        (g.items || []).forEach(function (item, i) {
+            lines.push((i + 1) + '. ' + String(item.nama_pelanggan || '-') + ' ' + Number(item.jumlah_load || 0));
+        });
+    });
+    return lines.join('\n');
+}
+
+async function copyTextToClipboard(text, successMsg) {
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        }
+        showToast(successMsg || 'Berhasil disalin ke clipboard', 'success');
+    } catch (err) {
+        showToast('Gagal menyalin teks. Silakan salin manual.', 'error');
+    }
+}
+
+function copyDropOffWa(dateDdMm, groupOrList) {
+    const groups = Array.isArray(groupOrList) ? groupOrList : [groupOrList];
+    const filtered = groups.filter(g => g && Array.isArray(g.items) && g.items.length > 0);
+    if (!filtered.length) {
+        showToast('Belum ada data Drop Off untuk disalin.', 'error');
+        return;
+    }
+    const text = buildDropOffWaText(dateDdMm, filtered);
+    copyTextToClipboard(text, 'Teks laporan WA Drop Off berhasil disalin!');
+}
+
+function exportDropOffCSV(tanggal, groups) {
+    const list = Array.isArray(groups) ? groups : [];
+    if (!list.length) {
+        showToast('Belum ada data Drop Off pada tanggal ini untuk diekspor.', 'error', 3500);
+        return;
+    }
+    const rows = [
+        ['Tanggal', 'Shift', 'Nama Kasir', 'No Urut', 'Nama Pelanggan', 'Jumlah Load', 'Tambah Lipat', 'Berat Lipat (kg)', 'Additional', 'Metode', 'Total Tagihan', 'Waktu', 'Invoice']
+    ];
+    list.forEach(function (g) {
+        (g.items || []).forEach(function (item, idx) {
+            rows.push([
+                String(tanggal || ''),
+                g.nama_shift || '',
+                g.nama_kasir || '',
+                idx + 1,
+                item.nama_pelanggan || '',
+                Number(item.jumlah_load || 0),
+                item.ada_lipat ? 'Ya' : 'Tidak',
+                item.ada_lipat ? Number(item.berat_lipat || 0) : '',
+                item.additional_items || '',
+                String(item.jenis_pembayaran || 'cash').toUpperCase(),
+                item.total_bayar !== null && item.total_bayar !== undefined ? Number(item.total_bayar) : '',
+                item.waktu || '',
+                csvText(item.no_invoice || '')
+            ]);
+        });
+    });
+    downloadCSV('Rekap_DropOff_Kino_' + String(tanggal || new Date().toISOString().slice(0, 10)) + '.csv', rows);
 }

@@ -34,13 +34,7 @@ try {
     require __DIR__.'/../backend/controllers/JadwalShiftController.php';
     require __DIR__.'/../backend/controllers/PelangganSelfController.php';
     respond(['error'=>'Endpoint tidak ditemukan'],404);
-} catch (PDOException $e) {
-    error_log($e->getMessage());
-    if ($e->getCode()==='23505') respond(['error'=>'Data unik sudah digunakan'],409);
-    if ($e->getCode()==='23503') respond(['error'=>'Referensi tidak ditemukan atau masih digunakan'],409);
-    if ($e->getCode()==='23514') respond(['error'=>'Data melanggar constraint database'],422);
-    respond(['error'=>'Terjadi kesalahan database'],500);
 } catch (Throwable $e) {
-    error_log($e->getMessage());
-    respond(['error'=>'Terjadi kesalahan server'],500);
+    [$status, $payload] = map_api_exception($e);
+    respond($payload, $status);
 }

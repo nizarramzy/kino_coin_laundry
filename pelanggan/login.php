@@ -5,42 +5,47 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/../includes/data.php';
 
 $login_error = '';
+$reset_notice = ($_GET['reset'] ?? '') === '1';
 $wa_val = trim($_POST['wa'] ?? '');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    $wa = trim($_POST['wa'] ?? '');
-    $pass = $_POST['password'] ?? '';
-
-    if (empty($wa) || empty($pass)) {
-        $login_error = 'Nomor WhatsApp dan password wajib diisi.';
-    } elseif (!preg_match('/^[0-9]+$/', $wa)) {
-        $login_error = 'Nomor WhatsApp hanya boleh berisi angka.';
+    if (!verify_form_csrf()) {
+        $login_error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.';
     } else {
-        $response = api_call('auth', 'login', 'POST', [], [
-            'username' => $wa,
-            'password' => $pass,
-        ]);
+        $wa = preg_replace('/[\s()-]+/', '', trim((string) ($_POST['wa'] ?? '')));
+        $pass = (string) ($_POST['password'] ?? '');
 
-        if (!api_ok($response)) {
-            if ($response['status'] === 401) {
-                $login_error = 'Nomor WhatsApp belum terdaftar atau password salah.';
-            } else {
-                $login_error = api_error_message($response);
-            }
+        if (empty($wa) || empty($pass)) {
+            $login_error = 'Nomor WhatsApp dan password wajib diisi.';
+        } elseif (!preg_match('/^\+?[0-9]{9,15}$/', $wa)) {
+            $login_error = 'Nomor WhatsApp hanya boleh berisi angka.';
         } else {
-            $account = $response['data']['user'] ?? [];
+            $response = api_call('auth', 'login', 'POST', [], [
+                'username' => $wa,
+                'password' => $pass,
+            ]);
 
-            if (strtolower((string) ($account['role'] ?? '')) !== 'pelanggan') {
-                unset($_SESSION['user_id'], $_SESSION['customer_id'], $_SESSION['role'], $_SESSION['username']);
-                $login_error = 'Akun ini bukan akun pelanggan. Gunakan portal staf.';
+            if (!api_ok($response)) {
+                if ($response['status'] === 401) {
+                    $login_error = 'Nomor WhatsApp belum terdaftar atau password salah.';
+                } else {
+                    $login_error = api_error_message($response);
+                }
             } else {
-                $_SESSION['customer_id'] = (int) ($account['id'] ?? 0);
-                $_SESSION['user_id'] = $_SESSION['customer_id'];
-                $_SESSION['username'] = (string) ($account['nama'] ?? '');
-                $_SESSION['role'] = 'pelanggan';
-                $_SESSION['csrf'] = (string) ($response['data']['csrf_token'] ?? bin2hex(random_bytes(32)));
-                header('Location: index.php');
-                exit;
+                $account = $response['data']['user'] ?? [];
+
+                if (strtolower((string) ($account['role'] ?? '')) !== 'pelanggan') {
+                    unset($_SESSION['user_id'], $_SESSION['customer_id'], $_SESSION['role'], $_SESSION['username']);
+                    $login_error = 'Akun ini bukan akun pelanggan. Gunakan portal staf.';
+                } else {
+                    $_SESSION['customer_id'] = (int) ($account['id'] ?? 0);
+                    $_SESSION['user_id'] = $_SESSION['customer_id'];
+                    $_SESSION['username'] = (string) ($account['nama'] ?? '');
+                    $_SESSION['role'] = 'pelanggan';
+                    $_SESSION['csrf'] = (string) ($response['data']['csrf_token'] ?? ensure_csrf_token());
+                    header('Location: index.php');
+                    exit;
+                }
             }
         }
     }
@@ -99,6 +104,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             <h2 style="font-size: 20px; font-weight: 900; color: var(--text-main); margin-bottom: 4px;">Masuk Pelanggan</h2>
             <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 22px;">Cek riwayat dan detail cucian Anda</p>
 
+            <?php if ($reset_notice): ?>
+                <div role="status" style="background:#f0fdf4; border:1px solid #bbf7d0; color:#15803d; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:16px;">
+                    Password berhasil diperbarui. Silakan masuk dengan password baru.
+                </div>
+            <?php endif; ?>
+
             <?php if (!empty($login_error)): ?>
                 <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:16px; line-height: 1.5;">
                     <?= htmlspecialchars($login_error) ?>
@@ -106,6 +117,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             <?php endif; ?>
 
             <form action="login.php" method="POST" autocomplete="off">
+                <?= csrf_field() ?>
                 <div class="form-group">
                     <label class="form-label">Nomor WhatsApp</label>
                     <input type="text" id="custLoginWa" name="wa" class="form-control" value="<?= htmlspecialchars($_POST['wa'] ?? '') ?>" autocomplete="off" placeholder="08xxxxxxxxxx" inputmode="numeric" pattern="[0-9]+" title="Nomor WhatsApp hanya boleh berisi angka" aria-describedby="custLoginWaWarning" oninput="validateCustLoginWa(this)" required>
@@ -132,6 +144,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             <div style="margin-top: 20px; text-align: center; font-size: 13px;">
                 <a href="daftar.php" style="color: #ea580c; text-decoration: none; font-weight: 700;">
                     Belum punya akun? Daftar di sini
+                </a>
+            </div>
+
+            <div style="margin-top: 12px; text-align: center;">
+                <a href="lupa-password.php" style="font-size: 13px; color: #ea580c; text-decoration: none; font-weight: 700;">
+                    Lupa password?
                 </a>
             </div>
 
