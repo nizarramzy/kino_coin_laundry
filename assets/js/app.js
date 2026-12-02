@@ -90,6 +90,9 @@ function initUrlToasts() {
     if (params.get('toast') === 'not_assigned') {
         showToast('Anda tidak dijadwalkan pada shift ini. Presensi ditolak.', 'error', 5000);
     }
+    if (params.get('toast') === 'shift_closed') {
+        showToast('Shift kamu hari ini sudah ditutup. Presensi berikutnya menunggu jadwal baru dari pemilik.', 'error', 5000);
+    }
 }
 
 // 2. Modal Management
@@ -1321,19 +1324,22 @@ async function applyScannedCode() {
 // 8. REAL DATA CSV EXPORTER
 // ==========================================================================
 function downloadCSV(filename, rows) {
-    const delimiter = ';';
-    const processRow = function (row) {
-        return (row || []).map(value => {
-            if (value === null || value === undefined) return '';
-            const text = value instanceof Date ? value.toLocaleString('id-ID') : String(value);
-            const safeText = /^[\s]*[=+\-@]/.test(text) ? "'" + text : text;
-            return /[";\r\n]/.test(safeText)
-                ? '"' + safeText.replace(/"/g, '""') + '"'
-                : safeText;
-        }).join(delimiter) + '\r\n';
+    // Excel locale Indonesia memakai titik koma sebagai pemisah kolom.
+    // BOM UTF-8 ditambahkan supaya karakter non-ASCII tidak rusak.
+    const DELIMITER = ';';
+    const escapeCell = function (value) {
+        let text = (value === null || value === undefined) ? '' : String(value);
+        if (value instanceof Date) {
+            text = value.toLocaleString('id-ID');
+        }
+        const safeText = /^[\s]*[=+\-@]/.test(text) ? "'" + text : text;
+        return /[";\r\n]/.test(safeText)
+            ? '"' + safeText.replace(/"/g, '""') + '"'
+            : safeText;
     };
 
-    const csvFile = '\uFEFFsep=;' + '\r\n' + rows.map(processRow).join('');
+    const lines = rows.map(row => (row || []).map(escapeCell).join(DELIMITER) + '\r\n');
+    const csvFile = '\uFEFFsep=;' + '\r\n' + lines.join('');
 
     const blob = new Blob([csvFile], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement("a");

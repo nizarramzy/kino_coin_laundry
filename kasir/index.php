@@ -55,15 +55,17 @@ $shift_closed_today = ($active_shift_row === null) && db_kasir_closed_today($cur
 $need_checkin = ($active_shift_row === null && !$shift_closed_today);
 $_SESSION['kasir_checked_in'] = !$need_checkin;
 
+// Peringatan kalau shift masih terbuka tapi sudah lewat jam selesai
 $shift_overtime = false;
 if ($active_shift_row !== null && !empty($active_shift_row['jam_selesai'])) {
-    $batas = strtotime(date('Y-m-d', strtotime($active_shift_row['mulai_pada'])) . ' ' . substr((string) $active_shift_row['jam_selesai'], 0, 5));
+    $batas = strtotime(date('Y-m-d', strtotime((string) $active_shift_row['mulai_pada'])) . ' ' . substr((string) $active_shift_row['jam_selesai'], 0, 5));
     if ($batas !== false && $batas <= strtotime((string) $active_shift_row['mulai_pada'])) {
         $batas += 86400;
     }
     $shift_overtime = $batas !== false && time() > $batas;
 }
 
+// Hitung metrik shift kasir langsung dari transaksi riil database Supabase
 $rates = koin_unit_rates();
 $current_tx_list = $_SESSION['transactions'] ?? [];
 $total_live_income = 0;

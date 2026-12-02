@@ -87,6 +87,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             padding: 28px 24px 34px 24px;
             background: #ffffff;
         }
+
     </style>
 </head>
 <body>

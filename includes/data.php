@@ -642,6 +642,8 @@ function db_active_shift(string $kasir_name = ''): ?array
         if ($batas !== false && $batas <= $mulaiTs) {
             $batas += 86400;
         }
+        // Shift yang masih berjalan di hari yang sama TIDAK ditutup paksa:
+        // kasir mungkin masih melayani pelanggan melewati jam selesai.
         $mulaiTanggal = date('Y-m-d', $mulaiTs);
         $lewatHari = $mulaiTanggal < date('Y-m-d');
 
@@ -675,7 +677,8 @@ function db_active_shift(string $kasir_name = ''): ?array
 }
 
 /**
- * Apakah kasir ini sudah menyelesaikan shift yang sedang berlangsung hari ini?
+ * Apakah kasir ini sudah menyelesaikan shiftnya hari ini?
+ * Dipakai untuk membedakan "belum presensi" vs "shift sudah ditutup".
  * Memeriksa per shift (jika $shift_id diberikan) agar kasir double-shift tidak terkunci.
  */
 function db_kasir_closed_today(string $kasir_name, int $shift_id = 0): bool
@@ -881,6 +884,8 @@ function get_active_kasir_shift(string $kasir_name): array
 
     $now = date('H:i');
 
+    // Shift ditentukan oleh jam berjalan. Kalau master punya beberapa shift
+    // yang tumpang tindih, utamakan shift tempat kasir ini dijadwalkan.
     $cocok = [];
     foreach ($all_shifts as $s) {
         $start = (string) ($s['mulai'] ?? '');
@@ -913,6 +918,7 @@ function get_active_kasir_shift(string $kasir_name): array
         return $cocok[0];
     }
 
+    // Tidak ada jendela yang cocok (mis. jam shift tidak lengkap): pakai shift pertama.
     return $all_shifts[0];
 }
 
