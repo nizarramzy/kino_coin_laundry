@@ -6,3 +6,7 @@ backend/phpinfo.php
 
 # Environment variables (secrets)
 .env
+.env.local
+
+# Vercel local link
+.vercel/

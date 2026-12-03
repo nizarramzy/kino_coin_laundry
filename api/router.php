@@ -1,0 +1,212 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Stateless encrypted cookie session handler for Vercel Serverless PHP.
+ * Persists auth/state session keys across serverless containers without
+ * modifying any database tables or application files.
+ */
+final class VercelCookieSessionHandler implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
+{
+    private const COOKIE_NAME = 'kino_sess';
+    private const SKIP_KEYS = [
+        'members'      => true,
+        'presensi'     => true,
+        'services'     => true,
+        'shifts'       => true,
+        'shifts_recap' => true,
+        'transactions' => true,
+        'users'        => true,
+    ];
+
+    private string $key;
+    private bool $secure;
+    private ?string $cachedData = null;
+
+    public function __construct()
+    {
+        $secret = (string) (getenv('DB_PASSWORD') ?: getenv('POSTGRES_PASSWORD') ?: 'kino-fallback-key');
+        $this->key = hash('sha256', $secret . '|kino-coin-laundry-sess-v1', true);
+        $this->secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    }
+
+    public function open(string $path, string $name): bool
+    {
+        return true;
+    }
+
+    public function close(): bool
+    {
+        return true;
+    }
+
+    public function validateId(string $id): bool
+    {
+        return true;
+    }
+
+    public function updateTimestamp(string $id, string $data): bool
+    {
+        return $this->write($id, $data);
+    }
+
+    public function read(string $id): string|false
+    {
+        if ($this->cachedData !== null) {
+            return $this->cachedData;
+        }
+        $raw = $_COOKIE[self::COOKIE_NAME] ?? '';
+        if (!is_string($raw) || $raw === '') {
+            return '';
+        }
+        $decoded = base64_decode(strtr($raw, '-_', '+/'), true);
+        if ($decoded === false || strlen($decoded) < 28) {
+            return '';
+        }
+        $iv  = substr($decoded, 0, 12);
+        $tag = substr($decoded, 12, 16);
+        $ct  = substr($decoded, 28);
+        $plain = openssl_decrypt($ct, 'aes-256-gcm', $this->key, OPENSSL_RAW_DATA, $iv, $tag);
+        if ($plain === false) {
+            return '';
+        }
+        $payload = @unserialize($plain, ['allowed_classes' => false]);
+        if (!is_array($payload) || !isset($payload['d'], $payload['e']) || $payload['e'] < time()) {
+            return '';
+        }
+        $this->cachedData = is_string($payload['d']) ? $payload['d'] : '';
+        return $this->cachedData;
+    }
+
+    public function write(string $id, string $data): bool
+    {
+        $arr = @unserialize($data, ['allowed_classes' => false]);
+        if (!is_array($arr)) {
+            $arr = [];
+        }
+        $filtered = array_diff_key($arr, self::SKIP_KEYS);
+
+        if ($filtered === []) {
+            return $this->clearCookie();
+        }
+
+        $packed = serialize([
+            'd' => serialize($filtered),
+            'e' => time() + 86400 * 7,
+        ]);
+
+        $iv = random_bytes(12);
+        $tag = '';
+        $ct = openssl_encrypt($packed, 'aes-256-gcm', $this->key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+        if ($ct === false) {
+            return false;
+        }
+        $token = rtrim(strtr(base64_encode($iv . $tag . $ct), '+/', '-_'), '=');
+        $this->cachedData = serialize($filtered);
+
+        if (!headers_sent()) {
+            setcookie(self::COOKIE_NAME, $token, [
+                'expires'  => time() + 86400 * 7,
+                'path'     => '/',
+                'secure'   => $this->secure,
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+        }
+        return true;
+    }
+
+    public function destroy(string $id): bool
+    {
+        $this->cachedData = '';
+        return $this->clearCookie();
+    }
+
+    public function gc(int $max_lifetime): int|false
+    {
+        return 0;
+    }
+
+    private function clearCookie(): bool
+    {
+        if (!headers_sent()) {
+            setcookie(self::COOKIE_NAME, '', [
+                'expires'  => time() - 3600,
+                'path'     => '/',
+                'secure'   => $this->secure,
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+        }
+        return true;
+    }
+}
+
+ob_start();
+ini_set('session.serialize_handler', 'php_serialize');
+$sessionHandler = new VercelCookieSessionHandler();
+session_set_save_handler($sessionHandler, false);
+register_shutdown_function(static function (): void {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+    if (ob_get_level() > 0) {
+        ob_end_flush();
+    }
+});
+
+$projectRoot = dirname(__DIR__);
+$uriPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$normalized = '/' . ltrim($uriPath, '/');
+
+$routes = [
+    '/'                        => 'index.php',
+    '/index.php'               => 'index.php',
+    '/login-kasir.php'         => 'login-kasir.php',
+    '/login-pemilik.php'       => 'login-pemilik.php',
+    '/logout.php'              => 'logout.php',
+    '/api'                     => 'api/index.php',
+    '/api/'                    => 'api/index.php',
+    '/api/index.php'           => 'api/index.php',
+    '/admin/'                  => 'admin/index.php',
+    '/admin/index.php'         => 'admin/index.php',
+    '/admin/laporan.php'       => 'admin/laporan.php',
+    '/admin/master.php'        => 'admin/master.php',
+    '/admin/presensi.php'      => 'admin/presensi.php',
+    '/admin/users.php'         => 'admin/users.php',
+    '/kasir/'                  => 'kasir/index.php',
+    '/kasir/index.php'         => 'kasir/index.php',
+    '/kasir/pelanggan.php'     => 'kasir/pelanggan.php',
+    '/kasir/rekap.php'         => 'kasir/rekap.php',
+    '/kasir/transaksi-baru.php'=> 'kasir/transaksi-baru.php',
+    '/kasir/transaksi.php'     => 'kasir/transaksi.php',
+    '/pelanggan/'              => 'pelanggan/index.php',
+    '/pelanggan/index.php'     => 'pelanggan/index.php',
+    '/pelanggan/daftar.php'    => 'pelanggan/daftar.php',
+    '/pelanggan/login.php'     => 'pelanggan/login.php',
+];
+
+if (!isset($routes[$normalized])) {
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo '404 Not Found';
+    exit;
+}
+
+$relativeFile = $routes[$normalized];
+$targetFile = $projectRoot . '/' . $relativeFile;
+
+if (!is_file($targetFile)) {
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo '404 Not Found';
+    exit;
+}
+
+$_SERVER['SCRIPT_FILENAME'] = $targetFile;
+$_SERVER['SCRIPT_NAME'] = '/' . $relativeFile;
+$_SERVER['PHP_SELF'] = '/' . $relativeFile;
+
+chdir(dirname($targetFile));
+require $targetFile;

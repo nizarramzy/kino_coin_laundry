@@ -1,0 +1,11 @@
+.vscode
+database
+postman
+tests
+scripts
+*.md
+.gitignore
+.htaccess
+api/.htaccess
+backend/.htaccess
+includes/.htaccess
