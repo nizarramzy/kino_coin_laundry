@@ -117,9 +117,12 @@ if ($module === 'jadwal-shift') {
 
         try {
             // 1. Kasir yang sebelumnya dijadwalkan di shift ini pada tanggal ini tapi tidak ada di kasir_ids -> status = 'dibatalkan'
+            //    Jangan mengubah status kasir yang sudah mulai/menyelesaikan shift agar histori tidak rusak.
             if (empty($kasirIds)) {
                 execute_sql(
-                    "UPDATE jadwal_shift SET status = 'dibatalkan' WHERE id_shift = ? AND tanggal = ?",
+                    "UPDATE jadwal_shift SET status = 'dibatalkan'
+                     WHERE id_shift = ? AND tanggal = ?
+                       AND status NOT IN ('dimulai', 'selesai')",
                     [$shiftId, $tanggal]
                 );
             } else {
@@ -128,12 +131,13 @@ if ($module === 'jadwal-shift') {
                     "UPDATE jadwal_shift SET status = 'dibatalkan'
                      WHERE id_shift = ?
                        AND tanggal = ?
-                       AND id_kasir NOT IN ($placeholders)",
+                       AND id_kasir NOT IN ($placeholders)
+                       AND status NOT IN ('dimulai', 'selesai')",
                     [$shiftId, $tanggal]
                 );
             }
 
-            // 2. Kasir yang ada di kasir_ids -> status = 'dijadwalkan', dibuat_oleh = actor id
+            // 2. Kasir yang ada di kasir_ids -> status = 'dijadwalkan' (kecuali sudah dimulai/selesai)
             $actorId = (int) $u['id_pengguna'];
             foreach ($kasirIds as $kid) {
                 execute_sql(
@@ -141,7 +145,10 @@ if ($module === 'jadwal-shift') {
                      VALUES (?, ?, ?, 'dijadwalkan', ?)
                      ON CONFLICT (id_kasir, id_shift, tanggal)
                      DO UPDATE SET id_shift = EXCLUDED.id_shift,
-                                   status = 'dijadwalkan',
+                                   status = CASE
+                                       WHEN jadwal_shift.status IN ('dimulai', 'selesai') THEN jadwal_shift.status
+                                       ELSE 'dijadwalkan'
+                                   END,
                                    dibuat_oleh = EXCLUDED.dibuat_oleh",
                     [$shiftId, $kid, $tanggal, $actorId]
                 );

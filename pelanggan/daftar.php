@@ -1,7 +1,4 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
 require_once __DIR__ . '/../includes/data.php';
 
 $reg_error = '';
@@ -37,8 +34,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $reg_error = api_error_message($response);
             } else {
                 $created = $response['data']['user'] ?? [];
+                unset($_SESSION['user_id']);
                 $_SESSION['customer_id'] = (int) ($created['id'] ?? 0);
-                $_SESSION['user_id'] = $_SESSION['customer_id'];
                 $_SESSION['username'] = (string) ($created['nama'] ?? $nama);
                 $_SESSION['role'] = 'pelanggan';
                 $_SESSION['csrf'] = (string) ($response['data']['csrf_token'] ?? ensure_csrf_token());

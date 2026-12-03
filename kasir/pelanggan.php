@@ -59,7 +59,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 }
 
                 if ($is_duplicate) {
-                    $member_error = 'Nomor WhatsApp ' . htmlspecialchars($wa, ENT_QUOTES, 'UTF-8') . ' sudah terdaftar atas nama pelanggan lain.';
+                    $member_error = 'Nomor WhatsApp ' . $wa . ' sudah terdaftar atas nama pelanggan lain.';
                 } else {
                     $saved = db_save_member($nama, $wa, $password !== '' ? $password : null);
                     if ($saved === null) {

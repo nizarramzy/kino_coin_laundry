@@ -18,9 +18,7 @@ require_once __DIR__ . '/../backend/models/Pengguna.php';
 require_once __DIR__ . '/../backend/models/Pelanggan.php';
 require_once __DIR__ . '/../backend/models/Shift.php';
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+require_once __DIR__ . '/../backend/middleware/session.php';
 
 function api_controller_file(string $module): ?string
 {
@@ -29,6 +27,7 @@ function api_controller_file(string $module): ?string
         'transaksi'         => 'TransaksiController.php',
         'detail-transaksi'  => 'DetailTransaksiController.php',
         'pelanggan'         => 'PelangganController.php',
+        'pelanggan-self'    => 'PelangganSelfController.php',
         'pengguna'          => 'PenggunaController.php',
         'layanan'           => 'LayananController.php',
         'shift'             => 'ShiftController.php',

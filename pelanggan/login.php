@@ -1,7 +1,4 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
 require_once __DIR__ . '/../includes/data.php';
 
 $login_error = '';
@@ -38,8 +35,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     unset($_SESSION['user_id'], $_SESSION['customer_id'], $_SESSION['role'], $_SESSION['username']);
                     $login_error = 'Akun ini bukan akun pelanggan. Gunakan portal staf.';
                 } else {
+                    unset($_SESSION['user_id']);
                     $_SESSION['customer_id'] = (int) ($account['id'] ?? 0);
-                    $_SESSION['user_id'] = $_SESSION['customer_id'];
                     $_SESSION['username'] = (string) ($account['nama'] ?? '');
                     $_SESSION['role'] = 'pelanggan';
                     $_SESSION['csrf'] = (string) ($response['data']['csrf_token'] ?? ensure_csrf_token());

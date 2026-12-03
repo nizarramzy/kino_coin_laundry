@@ -357,5 +357,66 @@ assert_true(
     'assets/js/app.js buildDropOffWaText uses compact data drop off DD/MM WhatsApp format'
 );
 
+// 14. Uji regresi audit keamanan & logika (actor, api_client, sweep, roster, pelanggan)
+$pelangganLoginSrc = file_get_contents($root . '/pelanggan/login.php') ?: '';
+$pelangganDaftarSrc = file_get_contents($root . '/pelanggan/daftar.php') ?: '';
+$apiClientSrc = file_get_contents($root . '/includes/api_client.php') ?: '';
+$shiftOpCtrlSrc = file_get_contents($root . '/backend/controllers/ShiftOperasionalController.php') ?: '';
+$adminLaporanSrc = file_get_contents($root . '/admin/laporan.php') ?: '';
+
+assert_true(
+    !str_contains($pelangganLoginSrc, "\$_SESSION['user_id'] = \$_SESSION['customer_id']")
+    && !str_contains($pelangganDaftarSrc, "\$_SESSION['user_id'] = \$_SESSION['customer_id']"),
+    'pelanggan/login.php and daftar.php do not alias customer_id onto staff user_id'
+);
+assert_true(
+    str_contains($apiClientSrc, "'pelanggan-self'    => 'PelangganSelfController.php'"),
+    'includes/api_client.php registers pelanggan-self controller'
+);
+assert_same(
+    1,
+    substr_count($shiftOpCtrlSrc, "if (\$action === 'sweep')"),
+    'ShiftOperasionalController has exactly one sweep handler'
+);
+assert_true(
+    str_contains($jadwalCtrl, "WHEN jadwal_shift.status IN ('dimulai', 'selesai') THEN jadwal_shift.status"),
+    'JadwalShiftController preserves dimulai/selesai statuses when saving roster'
+);
+assert_true(
+    str_contains($trxCtrlSrc, "trim((string) (\$customer['nama_pelanggan'] ?? '')) === ''"),
+    'TransaksiController does not overwrite existing customer name on checkout'
+);
+assert_true(
+    !str_contains($adminLaporanSrc, 'Kosong (Test)'),
+    'admin/laporan.php does not render Kosong (Test) chip'
+);
+
+// 15. Uji hardening kesiapan deploy (.htaccess root, session middleware, proxy HTTPS)
+$rootHtaccess = file_get_contents($root . '/.htaccess') ?: '';
+$sessionMwSrc = file_get_contents($root . '/backend/middleware/session.php') ?: '';
+$loginKasirSrc = file_get_contents($root . '/login-kasir.php') ?: '';
+$loginPemilikSrc = file_get_contents($root . '/login-pemilik.php') ?: '';
+$headerSrc = file_get_contents($root . '/includes/header.php') ?: '';
+
+assert_true(
+    str_contains($rootHtaccess, 'Options -Indexes')
+    && str_contains($rootHtaccess, '<FilesMatch "^\.">')
+    && str_contains($rootHtaccess, 'X-Content-Type-Options'),
+    'root .htaccess disables directory listing, blocks dotfiles/.env, and sets security headers'
+);
+assert_true(
+    str_contains($sessionMwSrc, 'HTTP_X_FORWARDED_PROTO'),
+    'backend/middleware/session.php supports reverse-proxy HTTPS detection'
+);
+assert_true(
+    !str_contains($loginKasirSrc, 'session_start(')
+    && !str_contains($loginPemilikSrc, 'session_start(')
+    && !str_contains($pelangganLoginSrc, 'session_start(')
+    && !str_contains($pelangganDaftarSrc, 'session_start(')
+    && !str_contains($headerSrc, 'session_start(')
+    && !str_contains($apiClientSrc, 'session_start('),
+    'no page/bootstrap calls bare session_start() bypassing session middleware'
+);
+
 fwrite(STDOUT, "\nRingkasan: {$passed} lulus, {$failed} gagal.\n");
 exit($failed > 0 ? 1 : 0);

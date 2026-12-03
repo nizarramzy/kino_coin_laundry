@@ -30,6 +30,19 @@ require_once __DIR__ . '/../backend/middleware/session.php';
 require_once __DIR__ . '/../backend/config/database.php';
 require_once __DIR__ . '/api_client.php';
 
+// Produksi: sembunyikan pesan error mentah PHP dari output HTML dan kirim header keamanan dasar.
+if (PHP_SAPI !== 'cli') {
+    $appDebug = strtolower(trim((string) ($_ENV['APP_DEBUG'] ?? $_SERVER['APP_DEBUG'] ?? getenv('APP_DEBUG') ?: 'false')));
+    if (!in_array($appDebug, ['1', 'true', 'yes'], true)) {
+        ini_set('display_errors', '0');
+    }
+    if (!headers_sent()) {
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: SAMEORIGIN');
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+    }
+}
+
 foreach (['services', 'members', 'transactions', 'users', 'shifts', 'shifts_recap', 'presensi', 'attendance_today', 'customer_queue'] as $session_list) {
     if (!isset($_SESSION[$session_list]) || !is_array($_SESSION[$session_list])) {
         $_SESSION[$session_list] = [];

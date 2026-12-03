@@ -567,7 +567,7 @@ function initTransactionCalculator() {
             mode: option.getAttribute('data-mode') || 'block',
             is_dropoff: option.getAttribute('data-is-dropoff') === '1',
             coins: parseInt(option.getAttribute('data-coins') || '0', 10),
-            std_weight: parseFloat(option.getAttribute('data-standard-weight') || '7.0'),
+            std_weight: parseFloat(option.getAttribute('data-standard-weight') || '7.5'),
             has_wash: parseInt(option.getAttribute('data-has-wash') || '0', 10) > 0,
             has_dry: parseInt(option.getAttribute('data-has-dry') || '0', 10) > 0,
             nama: option.text.split('—')[0].trim(),

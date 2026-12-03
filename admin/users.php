@@ -28,7 +28,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
                     }
                 }
                 if ($is_duplicate) {
-                    $user_error = 'Username ' . htmlspecialchars($username, ENT_QUOTES, 'UTF-8') . ' sudah digunakan oleh staf lain.';
+                    $user_error = 'Username ' . $username . ' sudah digunakan oleh staf lain.';
                 } else {
                     $resp = api_call('pengguna', 'create', 'POST', [], [
                         'nama' => $nama,

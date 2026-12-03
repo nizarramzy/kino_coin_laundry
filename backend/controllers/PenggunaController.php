@@ -89,8 +89,9 @@ if ($module === 'pengguna') {
         }
         $txCount = one('SELECT COUNT(*) AS c FROM transaksi WHERE id_kasir = ?', [$targetId])['c'] ?? 0;
         $shiftCount = one('SELECT COUNT(*) AS c FROM shift_operasional WHERE id_kasir = ?', [$targetId])['c'] ?? 0;
-        if ((int)$txCount > 0 || (int)$shiftCount > 0) {
-            respond(['error' => 'Akun tidak dapat dihapus karena memiliki riwayat transaksi atau presensi shift'], 409);
+        $jadwalCount = one('SELECT COUNT(*) AS c FROM jadwal_shift WHERE id_kasir = ? OR dibuat_oleh = ?', [$targetId, $targetId])['c'] ?? 0;
+        if ((int)$txCount > 0 || (int)$shiftCount > 0 || (int)$jadwalCount > 0) {
+            respond(['error' => 'Akun tidak dapat dihapus karena memiliki riwayat transaksi, jadwal, atau presensi shift'], 409);
         }
         execute_sql('DELETE FROM pengguna WHERE id_pengguna = ?', [$targetId]);
         respond(['message' => 'Pengguna berhasil dihapus']);

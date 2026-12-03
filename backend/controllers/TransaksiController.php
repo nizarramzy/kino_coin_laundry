@@ -510,7 +510,7 @@ if ($module === 'transaksi') {
                 : ($paidAmount > 0 ? 'sebagian' : 'belum_lunas');
 
             $customer = one(
-                'SELECT id_pelanggan
+                'SELECT id_pelanggan, nama_pelanggan
                  FROM pelanggan
                  WHERE no_hp = ANY($1)
                  FOR UPDATE',
@@ -520,12 +520,15 @@ if ($module === 'transaksi') {
             if ($customer) {
                 $customerId = (int) $customer['id_pelanggan'];
 
-                execute_sql(
-                    'UPDATE pelanggan
-                     SET nama_pelanggan = ?
-                     WHERE id_pelanggan = ?',
-                    [$name, $customerId]
-                );
+                // Jangan timpa nama member yang sudah tercatat (hindari typo kasir mengubah profil akun).
+                if (trim((string) ($customer['nama_pelanggan'] ?? '')) === '') {
+                    execute_sql(
+                        'UPDATE pelanggan
+                         SET nama_pelanggan = ?
+                         WHERE id_pelanggan = ?',
+                        [$name, $customerId]
+                    );
+                }
             } else {
                 $customer = one(
                     "WITH next_id AS (

@@ -1,0 +1,25 @@
+# Nonaktifkan directory listing
+Options -Indexes
+
+# Blokir akses langsung ke file tersembunyi (.env, .git, .htaccess, dll.)
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# Blokir akses publik ke file dokumentasi, SQL, dan koleksi uji
+<FilesMatch "(?i)\.(env|sql|md|log|bak|example)$">
+    Require all denied
+</FilesMatch>
+
+# Blokir folder internal/pengembangan dari akses web langsung
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(\.git|tests|postman|database|backend|includes|scripts)(/|$) - [F,L,NC]
+</IfModule>
+
+# Header keamanan dasar untuk produksi
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
