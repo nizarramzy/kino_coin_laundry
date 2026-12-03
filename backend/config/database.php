@@ -56,6 +56,7 @@ function getConnection(): \PgSql\Connection
     $dbname = $cfg['dbname'] ?? $env('DB_DATABASE', 'kino_coin_laundry2');
     $username = $cfg['username'] ?? $env('DB_USERNAME', 'postgres');
     $password = $cfg['password'] ?? $env('DB_PASSWORD', '12345678');
+    $sslmode = $cfg['sslmode'] ?? $env('DB_SSLMODE', '');
 
     // Mengamankan nilai konfigurasi untuk connection string PostgreSQL.
     $quote = static function (string $value): string {
@@ -74,6 +75,10 @@ function getConnection(): \PgSql\Connection
 
     if ($password !== '') {
         $connectionString .= ' password=' . $quote($password);
+    }
+
+    if ($sslmode !== '') {
+        $connectionString .= ' sslmode=' . $quote($sslmode);
     }
 
     $connectionError = '';
