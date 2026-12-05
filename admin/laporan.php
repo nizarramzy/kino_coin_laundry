@@ -261,7 +261,7 @@ function switchLaporanPeriode(mode) {
 
     if (mode === 'Kemarin') {
         const y = shiftDays(today, -1);
-        const yKey = fmtDateKey(y);
+        const yKey = ymd(y);
         const periodDays = buildDays(y, y);          // data yang dihitung
         const chartDays = buildDays(shiftDays(y, -6), y).map(d => ({ ...d, is_active: d.dateKey === yKey }));
         renderLaporanView(chartDays, collectTx(periodDays), 'TOTAL OMSET (KEMARIN)', sumOmset(periodDays), 'Grafik Tren Omset 7 Hari', 'Kemarin');
@@ -273,7 +273,7 @@ function switchLaporanPeriode(mode) {
         return;
     }
     // Hari Ini: total & daftar hanya hari ini, grafik tren 7 hari (hanya hari ini yang menyala biru)
-    const todayKey = fmtDateKey(today);
+    const todayKey = ymd(today);
     const periodDays = buildDays(today, today);
     const chartDays = buildDays(shiftDays(today, -6), today).map(d => ({ ...d, is_active: d.dateKey === todayKey }));
     renderLaporanView(chartDays, collectTx(periodDays), 'TOTAL OMSET (HARI INI)', sumOmset(periodDays), 'Grafik Tren Omset 7 Hari', 'Hari Ini');
