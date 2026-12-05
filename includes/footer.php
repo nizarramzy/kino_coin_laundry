@@ -90,8 +90,21 @@ $show_bottom_nav = $show_bottom_nav ?? true;
 
 </div><!-- end .app-screen -->
 
+<?php
+$_current_script = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+$_load_qr_gen = !empty($need_qr_gen)
+    || str_ends_with($_current_script, '/pelanggan/index.php')
+    || str_ends_with($_current_script, '/kasir/pelanggan.php');
+$_load_qr_scan = !empty($need_qr_scanner)
+    || str_ends_with($_current_script, '/kasir/index.php')
+    || str_ends_with($_current_script, '/kasir/transaksi-baru.php');
+?>
+<?php if ($_load_qr_gen): ?>
 <script src="../assets/js/vendor/qrcode.min.js"></script>
+<?php endif; ?>
+<?php if ($_load_qr_scan): ?>
 <script src="../assets/js/vendor/html5-qrcode.min.js"></script>
+<?php endif; ?>
 <script src="../assets/js/api.js"></script>
 <script defer src="../assets/js/vendor/alpine.min.js"></script>
 <script src="../assets/js/app.js"></script>

@@ -95,7 +95,7 @@ const KinoAPI = {
                 console.warn('API getServices fallback to live session', e);
             }
         }
-        return window.__MOCK_SERVICES || window.__LIVE_SERVICES || [];
+        return window.__LIVE_SERVICES || [];
     },
 
     // 3. Pelanggan & Member
@@ -111,7 +111,7 @@ const KinoAPI = {
                 console.warn('API searchMember fallback to live session', e);
             }
         }
-        const members = window.__LIVE_MEMBERS || window.__MOCK_MEMBERS || [];
+        const members = window.__LIVE_MEMBERS || [];
         const q = query.toLowerCase().trim();
         return members.filter(m => 
             (m.nama && m.nama.toLowerCase().includes(q)) || 
@@ -145,7 +145,7 @@ const KinoAPI = {
                 console.warn('API getTransactions fallback to live session', e);
             }
         }
-        return window.__LIVE_TRANSACTIONS || window.__MOCK_TRANSACTIONS || [];
+        return window.__LIVE_TRANSACTIONS || [];
     },
 
     async createTransaction(payload) {

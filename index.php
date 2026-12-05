@@ -632,18 +632,7 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
 
 </div>
 
-<script defer src="assets/js/vendor/alpine.min.js"></script>
 <script src="assets/js/app.js"></script>
-<script>
-// Hapus query ?logout=1 setelah toast ditampilkan supaya refresh tidak memunculkan toast ulang
-if (window.location.search.indexOf('logout=1') !== -1 && window.history && window.history.replaceState) {
-    setTimeout(function () {
-        var url = new URL(window.location.href);
-        url.searchParams.delete('logout');
-        window.history.replaceState({}, '', url.pathname + (url.search || '') + (url.hash || ''));
-    }, 500);
-}
-</script>
 <script>
 (function () {
     var root = document.getElementById('lpRoot');

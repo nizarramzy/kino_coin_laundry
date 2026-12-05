@@ -41,35 +41,52 @@ function showToast(message, type = 'success', duration = 3000) {
 
 function initUrlToasts() {
     const params = new URLSearchParams(window.location.search);
+    let shown = false;
     if (params.get('toast') === 'saved') {
         showToast('Transaksi tersimpan', 'success');
+        shown = true;
     }
     if (params.get('logout') === '1') {
         showToast('Anda telah logout', 'dark');
+        shown = true;
     }
     if (params.get('shift_started') === '1') {
         showToast('Shift berhasil dimulai', 'success');
+        shown = true;
     }
     if (params.get('shift_closed') === '1') {
         showToast('Shift berhasil ditutup', 'success');
+        shown = true;
     }
     if (params.get('toast') === 'registered') {
         showToast('Akun pelanggan berhasil didaftarkan', 'success');
+        shown = true;
     }
     if (params.get('toast') === 'need_checkin') {
         showToast('Wajib mulai shift & presensi terlebih dahulu. Rekap dan tutup shift terkunci.', 'error', 4500);
+        shown = true;
     }
     if (params.get('toast') === 'close_failed') {
         showToast('Gagal menutup shift: tidak ada shift aktif atas nama Anda.', 'error', 4500);
+        shown = true;
     }
     if (params.get('toast') === 'shift_failed') {
         showToast('Gagal memulai shift. Periksa koneksi database lalu coba lagi.', 'error', 4500);
+        shown = true;
     }
     if (params.get('toast') === 'not_assigned') {
         showToast('Anda tidak dijadwalkan pada shift ini. Presensi ditolak.', 'error', 5000);
+        shown = true;
     }
     if (params.get('toast') === 'shift_closed') {
         showToast('Shift kamu hari ini sudah ditutup. Presensi berikutnya menunggu jadwal baru dari pemilik.', 'error', 5000);
+        shown = true;
+    }
+
+    if (shown && window.history && window.history.replaceState) {
+        ['toast', 'logout', 'shift_started', 'shift_closed'].forEach(k => params.delete(k));
+        const qs = params.toString();
+        window.history.replaceState({}, '', window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || ''));
     }
 }
 
@@ -741,7 +758,7 @@ async function applyScannedCode() {
     const code = manualInput.value.trim();
     
     // Find customer by code from live session or live Supabase API
-    const members = window.__LIVE_MEMBERS || window.__MOCK_MEMBERS || [];
+    const members = window.__LIVE_MEMBERS || [];
     let matched = members.find(m => (m.kode_kartu && m.kode_kartu.toLowerCase() === code.toLowerCase()) || (m.wa && m.wa === code));
 
     if (!matched && window.KinoAPI) {
@@ -825,7 +842,7 @@ function downloadCSV(filename, rows) {
 }
 
 function exportLaporanTransactionsCSV() {
-    const txs = window.__CURRENT_LAPORAN_TXS || window.__LIVE_TRANSACTIONS || window.__MOCK_TRANSACTIONS || [];
+    const txs = window.__CURRENT_LAPORAN_TXS || window.__LIVE_TRANSACTIONS || [];
     const periode = window.__CURRENT_LAPORAN_PERIODE || 'Hari Ini';
 
     if (!txs.length) {
@@ -864,7 +881,7 @@ function exportLaporanTransactionsCSV() {
 
 
 function exportPresensiCSV() {
-    const logs = window.__MOCK_PRESENSI || window.__LIVE_PRESENSI || [];
+    const logs = window.__LIVE_PRESENSI || [];
 
     if (!logs.length) {
         showToast('Belum ada log presensi untuk diekspor', 'error', 3500);
