@@ -1,0 +1,455 @@
+﻿.landing-screen {
+    background: linear-gradient(180deg, #1e3a8a 0%, #1d4ed8 45%, #2563eb 100%);
+    color: #ffffff;
+    padding: 24px 22px 30px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+.landing-top-nav {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-bottom: 24px;
+}
+.btn-role-tag {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    padding: 7px 16px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    backdrop-filter: blur(4px);
+    transition: all 0.2s;
+}
+.btn-role-tag:hover {
+    background: #ffffff;
+    color: #1e3a8a;
+}
+.logo-box-lg {
+    width: 112px;
+    height: 112px;
+    border-radius: 28px;
+    background: #f59e0b;
+    color: #1e3a8a;
+    font-size: 28px;
+    font-weight: 900;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4);
+    margin-bottom: 14px;
+}
+.feature-card-landing {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 16px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 10px;
+    backdrop-filter: blur(4px);
+}
+.icon-circle-landing {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/* ===== MOBILE WRAPPER: transparan supaya layout Figma tidak berubah ===== */
+.lp-mobile { display: contents; }
+.lp-desktop { display: none; }
+
+/* ===== TABLET (768-899px): kartu terpusat, bukan melar ===== */
+@media (min-width: 768px) and (max-width: 899px) {
+    body {
+        background: #eef2f7;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        padding: 24px 16px;
+    }
+    .landing-screen {
+        max-width: 560px;
+        min-height: auto;
+        margin: 0 auto;
+        border-radius: 24px;
+        box-shadow: 0 18px 50px rgba(15, 23, 42, 0.14);
+    }
+}
+
+/* ===== DESKTOP (>=900px, termasuk Chrome Desktop Site 980px): gaya sama dengan versi HP, melebar ===== */
+@media (min-width: 900px) {
+    .lp-mobile { display: none; }
+
+    .landing-screen {
+        max-width: 100%;
+        padding: 0;
+        justify-content: flex-start;
+        background:
+            radial-gradient(900px 520px at 88% -6%, rgba(96, 165, 250, 0.35), transparent 62%),
+            radial-gradient(760px 460px at 6% 104%, rgba(76, 29, 149, 0.45), transparent 62%),
+            linear-gradient(180deg, #1e3a8a 0%, #1d4ed8 45%, #2563eb 100%);
+        position: relative;
+        overflow: hidden;
+        min-height: 100vh;
+    }
+    .landing-screen::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(620px circle at var(--mx, 78%) var(--my, 18%), rgba(255, 255, 255, 0.10), transparent 62%);
+        pointer-events: none;
+        z-index: 0;
+    }
+
+    .lp-desktop {
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        min-height: 100vh;
+    }
+    .lp-shell {
+        width: 100%;
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 0 clamp(24px, 4vw, 56px);
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+    }
+
+    /* nav â€” sama seperti pill di versi HP */
+    .lp-nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 26px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    .lp-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        text-decoration: none;
+        color: #ffffff;
+    }
+    .lp-brand-mark {
+        width: 44px;
+        height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .lp-brand-mark img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+        filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.25));
+    }
+    .lp-brand-name {
+        font-size: 16px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+    }
+    .lp-nav-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .lp-nav-link {
+        background: rgba(255, 255, 255, 0.16);
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        padding: 8px 18px;
+        border-radius: 20px;
+        font-size: 13px;
+        font-weight: 700;
+        text-decoration: none;
+        backdrop-filter: blur(4px);
+        transition: all 0.2s;
+    }
+    .lp-nav-link:hover { background: #ffffff; color: #1e3a8a; }
+    .lp-nav-cta {
+        background: #ea580c;
+        color: #ffffff;
+        padding: 10px 22px;
+        border-radius: 20px;
+        font-size: 13px;
+        font-weight: 800;
+        text-decoration: none;
+        box-shadow: 0 6px 18px rgba(234, 88, 12, 0.32);
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    .lp-nav-cta:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 10px 24px rgba(234, 88, 12, 0.42);
+    }
+
+    /* hero */
+    .lp-hero {
+        display: grid;
+        grid-template-columns: 1.04fr 0.96fr;
+        gap: clamp(28px, 4.5vw, 64px);
+        align-items: center;
+        padding: 44px 0 36px;
+        flex: 0 1 auto;
+    }
+    .lp-logo-lg {
+        width: 104px;
+        height: 104px;
+        border-radius: 26px;
+        background: #f59e0b;
+        padding: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        box-shadow: 0 8px 24px rgba(245, 158, 11, 0.4);
+        margin-bottom: 20px;
+    }
+    .lp-logo-lg img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .lp-logo-hero {
+        width: 190px;
+        max-width: 100%;
+        height: auto;
+        display: block;
+        margin-bottom: 18px;
+        filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.28));
+    }
+    .lp-title {
+        font-size: clamp(36px, 3.4vw, 52px);
+        font-weight: 900;
+        line-height: 1.12;
+        letter-spacing: -0.02em;
+        margin: 0 0 12px 0;
+        color: #ffffff;
+    }
+    .lp-lead {
+        font-size: 15.5px;
+        line-height: 1.65;
+        color: rgba(255, 255, 255, 0.94);
+        max-width: 520px;
+        margin: 0 0 28px 0;
+    }
+    .lp-cta-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    .lp-btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: #ea580c;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 800;
+        text-decoration: none;
+        padding: 15px 28px;
+        border-radius: 999px;
+        box-shadow: 0 8px 22px rgba(234, 88, 12, 0.35);
+        transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    }
+    .lp-btn-primary:hover {
+        background: #f97316;
+        transform: translateY(-2px);
+        box-shadow: 0 12px 28px rgba(234, 88, 12, 0.45);
+    }
+    .lp-btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(255, 255, 255, 0.15);
+        border: 1.5px solid rgba(255, 255, 255, 0.4);
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 700;
+        text-decoration: none;
+        padding: 15px 26px;
+        border-radius: 999px;
+        backdrop-filter: blur(4px);
+        transition: background 0.18s ease, transform 0.18s ease;
+    }
+    .lp-btn-secondary:hover {
+        background: rgba(255, 255, 255, 0.24);
+        transform: translateY(-2px);
+    }
+    .lp-meta {
+        display: flex;
+        gap: 28px;
+        margin-top: 34px;
+        flex-wrap: wrap;
+    }
+    .lp-meta-item strong {
+        display: block;
+        font-size: 17px;
+        font-weight: 800;
+    }
+    .lp-meta-item span {
+        display: block;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: rgba(255, 255, 255, 0.75);
+        margin-top: 3px;
+    }
+
+    /* kartu status â€” kaca biru, sama seperti kartu fitur di HP */
+    .lp-visual { perspective: 1100px; }
+    .lp-card {
+        background: rgba(255, 255, 255, 0.12);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 22px;
+        padding: 24px;
+        backdrop-filter: blur(12px);
+        box-shadow: 0 18px 44px rgba(15, 23, 42, 0.22);
+        transform-style: preserve-3d;
+        transition: transform 0.16s ease-out;
+        will-change: transform;
+    }
+    .lp-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 16px;
+    }
+    .lp-card-label {
+        font-size: 12px;
+        font-weight: 700;
+        color: rgba(255, 255, 255, 0.8);
+    }
+    .lp-live {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 700;
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.16);
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        padding: 5px 10px;
+        border-radius: 999px;
+    }
+    .lp-live-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #4ade80;
+    }
+    .lp-clock {
+        font-size: 46px;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+    }
+    .lp-clock-sub {
+        font-size: 12.5px;
+        color: rgba(255, 255, 255, 0.8);
+        margin-top: 6px;
+    }
+    .lp-shift-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 14px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #ffffff;
+        background: rgba(245, 158, 11, 0.28);
+        border: 1px solid rgba(245, 158, 11, 0.55);
+        padding: 7px 13px;
+        border-radius: 999px;
+    }
+    .lp-rows {
+        margin-top: 18px;
+        border-top: 1px solid rgba(255, 255, 255, 0.18);
+        padding-top: 4px;
+    }
+    .lp-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 11px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 13px;
+        gap: 16px;
+    }
+    .lp-row:last-child { border-bottom: 0; }
+    .lp-row span { color: rgba(255, 255, 255, 0.82); }
+    .lp-row strong { font-weight: 800; text-align: right; }
+
+    /* kartu fitur â€” identik dengan kartu fitur HP */
+    .lp-features { padding: 6px 0 46px; }
+    .lp-feature-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+    }
+    .lp-feature {
+        background: rgba(255, 255, 255, 0.12);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 16px;
+        padding: 16px 18px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        backdrop-filter: blur(4px);
+        transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+    .lp-feature:hover {
+        transform: translateY(-3px);
+        background: rgba(255, 255, 255, 0.18);
+        border-color: rgba(255, 255, 255, 0.34);
+    }
+    .lp-feature-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.2);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .lp-feature h3 {
+        font-size: 14px;
+        font-weight: 800;
+        margin: 0 0 2px 0;
+    }
+    .lp-feature p {
+        font-size: 12px;
+        line-height: 1.5;
+        color: rgba(255, 255, 255, 0.85);
+        margin: 0;
+    }
+
+    .lp-footer {
+        border-top: 1px solid rgba(255, 255, 255, 0.18);
+        padding: 18px 0 26px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        font-size: 11.5px;
+        color: rgba(255, 255, 255, 0.8);
+    }
+    .lp-footer strong { color: #ffffff; font-weight: 700; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .lp-live-dot { animation: none !important; }
+}

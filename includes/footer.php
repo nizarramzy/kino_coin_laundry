@@ -107,6 +107,9 @@ $_load_qr_scan = !empty($need_qr_scanner)
 <?php endif; ?>
 <script src="../assets/js/api.js"></script>
 <script defer src="../assets/js/vendor/alpine.min.js"></script>
+<?php if ($_load_qr_gen || $_load_qr_scan): ?>
+<script src="../assets/js/qr.js"></script>
+<?php endif; ?>
 <script src="../assets/js/app.js"></script>
 </body>
 </html>

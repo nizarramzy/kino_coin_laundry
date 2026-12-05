@@ -53,49 +53,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Daftar Pelanggan - Kino Coin Laundry</title>
     <link rel="stylesheet" href="../assets/css/style.css">
-    <style>
-        .login-page-wrapper {
-            width: 100%;
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            background-color: var(--bg-main);
-        }
-        .login-card-box {
-            width: 100%;
-            max-width: 440px;
-            background: #ffffff;
-            border-radius: 24px;
-            border: 1px solid var(--border);
-            box-shadow: var(--shadow-lg);
-            overflow: hidden;
-        }
-        .login-header-top {
-            background: linear-gradient(135deg, #d97706 0%, #ea580c 100%);
-            padding: 26px 24px 20px 24px;
-            color: #ffffff;
-            text-align: center;
-        }
-        .login-sheet-card {
-            padding: 24px 24px 30px 24px;
-            background: #ffffff;
-        }
-    </style>
+    <link rel="stylesheet" href="../assets/css/auth.css">
 </head>
 <body>
 
 <div class="login-page-wrapper">
     <div class="login-card-box">
-        <div class="login-header-top">
+        <div class="login-header-top theme-daftar">
             <img src="../assets/img/logo-kino-white.png" alt="Kino Coin Laundry"
                  style="width: 150px; max-width: 62%; height: auto; display: block; margin: 0 auto 10px auto; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.22));">
             <h2 style="font-size: 20px; font-weight: 900;">Kino Coin Laundry</h2>
             <p style="font-size: 13px; opacity: 0.9; margin-top: 2px;">Portal Pelanggan</p>
         </div>
 
-        <div class="login-sheet-card">
+        <div class="login-sheet-card compact">
             <h2 style="font-size: 19px; font-weight: 900; color: var(--text-main); margin-bottom: 4px;">Daftar Akun Baru</h2>
             <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 18px;">Isi data diri untuk membuat akun pelanggan</p>
 
