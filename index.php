@@ -555,7 +555,6 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
                 <nav class="lp-nav-actions">
                     <a href="login-kasir.php" class="lp-nav-link">Kasir</a>
                     <a href="login-pemilik.php" class="lp-nav-link">Pemilik</a>
-                    <a href="pelanggan/login.php" class="lp-nav-cta">Masuk Pelanggan</a>
                 </nav>
             </header>
 
