@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+ini_set('display_errors', '0');
+
 /**
  * Stateless encrypted cookie session handler for Vercel Serverless PHP.
  * Persists auth/state session keys across serverless containers without

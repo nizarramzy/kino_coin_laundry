@@ -810,4 +810,7 @@ function check_auth_guard(string $role): void
         }
         exit;
     }
+
+    // Pastikan cache sesi (services, members, transactions, dll.) terisi sebelum handler POST dijalankan
+    sync_live_database();
 }
