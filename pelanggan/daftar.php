@@ -89,11 +89,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 <div class="login-page-wrapper">
     <div class="login-card-box">
         <div class="login-header-top">
-            <div style="width: 96px; height: 96px; border-radius: 24px; background: #f59e0b; display: flex; align-items: center; justify-content: center; margin: 0 auto 10px auto; padding: 11px; overflow: hidden;">
-                <img src="../assets/img/logo-kino-white.png" alt="Kino Coin Laundry" style="width:100%; height:100%; object-fit:contain; display:block;">
-            </div>
-            <h2 style="font-size: 19px; font-weight: 900;">Kino Coin Laundry</h2>
-            <p style="font-size: 12px; opacity: 0.9;">Portal Pelanggan</p>
+            <img src="../assets/img/logo-kino-white.png" alt="Kino Coin Laundry"
+                 style="width: 150px; max-width: 62%; height: auto; display: block; margin: 0 auto 10px auto; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.22));">
+            <h2 style="font-size: 20px; font-weight: 900;">Kino Coin Laundry</h2>
+            <p style="font-size: 13px; opacity: 0.9; margin-top: 2px;">Portal Pelanggan</p>
         </div>
 
         <div class="login-sheet-card">
