@@ -24,8 +24,8 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
     private string $key;
     private bool $secure;
     private ?string $cachedData = null;
-    private bool $pendingClear = false;
-    private bool $wroteCookie = false;
+    private ?string $pendingCookie = null;
+    private bool $shouldClear = false;
 
     public function __construct()
     {
@@ -42,10 +42,25 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
 
     public function close(): bool
     {
-        if ($this->pendingClear && !$this->wroteCookie) {
+        return true;
+    }
+
+    public function emitCookieHeader(): void
+    {
+        if (headers_sent()) {
+            return;
+        }
+        if ($this->pendingCookie !== null) {
+            setcookie(self::COOKIE_NAME, $this->pendingCookie, [
+                'expires'  => time() + 86400 * 7,
+                'path'     => '/',
+                'secure'   => $this->secure,
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+        } elseif ($this->shouldClear) {
             $this->clearCookie();
         }
-        return true;
     }
 
     public function validateId(string $id): bool
@@ -95,8 +110,8 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
         $filtered = array_diff_key($arr, self::SKIP_KEYS);
 
         if ($filtered === []) {
-            $this->pendingClear = true;
-            $this->wroteCookie = false;
+            $this->pendingCookie = null;
+            $this->shouldClear = true;
             return true;
         }
 
@@ -113,25 +128,16 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
         }
         $token = rtrim(strtr(base64_encode($iv . $tag . $ct), '+/', '-_'), '=');
         $this->cachedData = serialize($filtered);
-        $this->pendingClear = false;
-        $this->wroteCookie = true;
-
-        if (!headers_sent()) {
-            setcookie(self::COOKIE_NAME, $token, [
-                'expires'  => time() + 86400 * 7,
-                'path'     => '/',
-                'secure'   => $this->secure,
-                'httponly' => true,
-                'samesite' => 'Lax',
-            ]);
-        }
+        $this->pendingCookie = $token;
+        $this->shouldClear = false;
         return true;
     }
 
     public function destroy(string $id): bool
     {
         $this->cachedData = '';
-        $this->pendingClear = true;
+        $this->pendingCookie = null;
+        $this->shouldClear = true;
         return true;
     }
 
@@ -159,10 +165,11 @@ ob_start();
 ini_set('session.serialize_handler', 'php_serialize');
 $sessionHandler = new VercelCookieSessionHandler();
 session_set_save_handler($sessionHandler, false);
-register_shutdown_function(static function (): void {
+register_shutdown_function(static function () use ($sessionHandler): void {
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();
     }
+    $sessionHandler->emitCookieHeader();
     if (ob_get_level() > 0) {
         ob_end_flush();
     }
