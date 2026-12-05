@@ -85,18 +85,27 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
         .lp-mobile { display: contents; }
         .lp-desktop { display: none; }
 
-        /* ===== TABLET (768-1023px): kartu terpusat, bukan melar ===== */
-        @media (min-width: 768px) and (max-width: 1023px) {
-            body { background: #eef2f7; }
+        /* ===== TABLET (768-899px): kartu terpusat, bukan melar ===== */
+        @media (min-width: 768px) and (max-width: 899px) {
+            body {
+                background: #eef2f7;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                min-height: 100vh;
+                padding: 24px 16px;
+            }
             .landing-screen {
                 max-width: 560px;
+                min-height: auto;
                 margin: 0 auto;
+                border-radius: 24px;
                 box-shadow: 0 18px 50px rgba(15, 23, 42, 0.14);
             }
         }
 
-        /* ===== DESKTOP (>=1024px): gaya sama dengan versi HP, hanya melebar ===== */
-        @media (min-width: 1024px) {
+        /* ===== DESKTOP (>=900px, termasuk Chrome Desktop Site 980px): gaya sama dengan versi HP, melebar ===== */
+        @media (min-width: 900px) {
             .lp-mobile { display: none; }
 
             .landing-screen {
@@ -132,7 +141,7 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
                 width: 100%;
                 max-width: 1280px;
                 margin: 0 auto;
-                padding: 0 56px;
+                padding: 0 clamp(24px, 4vw, 56px);
                 display: flex;
                 flex-direction: column;
                 flex: 1;
@@ -211,10 +220,10 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
             .lp-hero {
                 display: grid;
                 grid-template-columns: 1.04fr 0.96fr;
-                gap: 64px;
+                gap: clamp(28px, 4.5vw, 64px);
                 align-items: center;
-                padding: 52px 0 44px;
-                flex: 1;
+                padding: 44px 0 36px;
+                flex: 0 1 auto;
             }
             .lp-logo-lg {
                 width: 104px;
@@ -467,15 +476,8 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
 
 <div class="app-screen landing-screen" id="lpRoot">
 
-    <!-- Toast Notification Container -->
-    <div class="toast-container" id="toastContainer">
-        <?php if ($show_toast_logout): ?>
-            <div class="toast toast-dark">
-                <?= get_icon('info', 16, '#ffffff') ?>
-                <span>Anda telah logout</span>
-            </div>
-        <?php endif; ?>
-    </div>
+    <!-- Toast Notification Container (dikelola otomatis oleh app.js & hilang dalam 3 detik) -->
+    <div class="toast-container" id="toastContainer"></div>
 
     <!-- ================= TAMPILAN HP (PERSIS FIGMA) ================= -->
     <div class="lp-mobile">
@@ -633,6 +635,16 @@ $show_toast_logout = (isset($_GET['logout']) && $_GET['logout'] == '1');
 
 <script defer src="assets/js/vendor/alpine.min.js"></script>
 <script src="assets/js/app.js"></script>
+<script>
+// Hapus query ?logout=1 setelah toast ditampilkan supaya refresh tidak memunculkan toast ulang
+if (window.location.search.indexOf('logout=1') !== -1 && window.history && window.history.replaceState) {
+    setTimeout(function () {
+        var url = new URL(window.location.href);
+        url.searchParams.delete('logout');
+        window.history.replaceState({}, '', url.pathname + (url.search || '') + (url.hash || ''));
+    }, 500);
+}
+</script>
 <script>
 (function () {
     var root = document.getElementById('lpRoot');
