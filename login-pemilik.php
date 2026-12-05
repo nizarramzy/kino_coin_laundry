@@ -34,11 +34,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $_SESSION['role'] = 'pemilik';
                 $_SESSION['csrf'] = (string) ($response['data']['csrf_token'] ?? bin2hex(random_bytes(32)));
 
-                if ('pemilik' === 'kasir') {
-                    $active = api_call('shift-operasional', 'current', 'GET');
-                    $_SESSION['kasir_checked_in'] = api_ok($active) && !empty($active['data']['data']);
-                }
-
                 header('Location: admin/index.php');
                 exit;
             }
