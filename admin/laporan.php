@@ -261,19 +261,21 @@ function switchLaporanPeriode(mode) {
 
     if (mode === 'Kemarin') {
         const y = shiftDays(today, -1);
+        const yKey = fmtDateKey(y);
         const periodDays = buildDays(y, y);          // data yang dihitung
-        const chartDays = buildDays(shiftDays(y, -6), y); // grafik tetap 7 hari (UI/UX)
+        const chartDays = buildDays(shiftDays(y, -6), y).map(d => ({ ...d, is_active: d.dateKey === yKey }));
         renderLaporanView(chartDays, collectTx(periodDays), 'TOTAL OMSET (KEMARIN)', sumOmset(periodDays), 'Grafik Tren Omset 7 Hari', 'Kemarin');
         return;
     }
     if (mode === '7 Hari') {
-        const days = buildDays(shiftDays(today, -6), today);
+        const days = buildDays(shiftDays(today, -6), today).map(d => ({ ...d, is_active: true }));
         renderLaporanView(days, collectTx(days), 'TOTAL OMSET (7 HARI)', sumOmset(days), 'Grafik Tren Omset 7 Hari', '7 Hari');
         return;
     }
-    // Hari Ini: total & daftar hanya hari ini, grafik tetap tren 7 hari
+    // Hari Ini: total & daftar hanya hari ini, grafik tren 7 hari (hanya hari ini yang menyala biru)
+    const todayKey = fmtDateKey(today);
     const periodDays = buildDays(today, today);
-    const chartDays = buildDays(shiftDays(today, -6), today);
+    const chartDays = buildDays(shiftDays(today, -6), today).map(d => ({ ...d, is_active: d.dateKey === todayKey }));
     renderLaporanView(chartDays, collectTx(periodDays), 'TOTAL OMSET (HARI INI)', sumOmset(periodDays), 'Grafik Tren Omset 7 Hari', 'Hari Ini');
 }
 
@@ -355,26 +357,28 @@ function renderLaporanView(days, txList, titleText, totalOmset, subtitleText, pe
 
     days.forEach(d => {
         const hasValue = d.omset > 0;
+        const isActive = d.is_active !== false;
+        const highlight = hasValue && isActive;
         const heightPx = hasValue ? Math.max(12, Math.round((d.omset / maxOmset) * 80)) : 6;
-        const bg = hasValue ? 'linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%)' : '#cbd5e1';
+        const bg = highlight ? 'linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%)' : '#cbd5e1';
 
         const col = document.createElement('div');
         col.className = 'chart-col';
         col.title = d.d + ' ' + d.name + ': ' + formatRupiahJS(d.omset) + ' (' + d.count + ' trx)';
         col.innerHTML =
-            '<span style="font-size:9px;font-weight:800;color:' + (hasValue ? '#1d4ed8' : '#94a3b8') + ';margin-bottom:4px;white-space:nowrap;">'
+            '<span style="font-size:9px;font-weight:800;color:' + (highlight ? '#1d4ed8' : '#94a3b8') + ';margin-bottom:4px;white-space:nowrap;">'
             + shortRupiah(d.omset) + '</span>' +
             '<div class="chart-bar-el" style="height:' + heightPx + 'px;background:' + bg + ';box-shadow:' +
-            (hasValue ? '0 3px 8px rgba(37,99,235,0.35)' : 'none') + ';"></div>';
+            (highlight ? '0 3px 8px rgba(37,99,235,0.35)' : 'none') + ';"></div>';
         bars.appendChild(col);
 
         const lbl = document.createElement('div');
         lbl.style.flex = '1';
         lbl.style.textAlign = 'center';
         lbl.innerHTML =
-            '<span style="font-size:10px;font-weight:' + (hasValue ? '900' : '700') + ';color:' + (hasValue ? '#1e3a8a' : '#94a3b8') + ';display:block;">'
+            '<span style="font-size:10px;font-weight:' + (isActive ? '900' : '700') + ';color:' + (isActive ? '#1e3a8a' : '#94a3b8') + ';display:block;">'
             + d.d + '</span>' +
-            '<span style="font-size:9px;color:#94a3b8;display:block;margin-top:-2px;">' + d.name + '</span>';
+            '<span style="font-size:9px;color:' + (isActive ? '#64748b' : '#94a3b8') + ';display:block;margin-top:-2px;">' + d.name + '</span>';
         labels.appendChild(lbl);
     });
 
