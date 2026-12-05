@@ -107,7 +107,6 @@ foreach ($all_session_txs as $t) {
     <button type="button" id="btnFilterKemarin" class="filter-chip-btn <?= $periode === 'Kemarin' ? 'active' : '' ?>" onclick="switchLaporanPeriode('Kemarin')">Kemarin</button>
     <button type="button" id="btnFilter7Hari" class="filter-chip-btn <?= $periode === '7 Hari' ? 'active' : '' ?>" onclick="switchLaporanPeriode('7 Hari')">7 Hari</button>
     <button type="button" id="btnFilterCustom" class="filter-chip-btn <?= $periode === 'Custom' ? 'active' : '' ?>" onclick="switchLaporanPeriode('Custom')">Custom</button>
-    <button type="button" id="btnFilterKosong" class="filter-chip-btn <?= $periode === 'Kosong' ? 'active' : '' ?>" onclick="switchLaporanPeriode('Kosong')">Kosong (Test)</button>
 </div>
 
 <!-- Custom Date Selector: Smooth Accordion (Tidak membuat layout meloncat) -->
@@ -165,7 +164,7 @@ foreach ($all_session_txs as $t) {
 <script>
 /* =========================================================================
    Laporan Transaksi — 100% data riil Supabase (tanpa data dummy)
-   Semua periode (Hari Ini / Kemarin / 7 Hari / Custom / Kosong) dihitung
+   Semua periode (Hari Ini / Kemarin / 7 Hari / Custom) dihitung
    dari window.__LIVE_TX yang berasal dari tabel transaksi.
    ========================================================================= */
 window.__LIVE_TX = <?= json_encode(array_values($all_session_txs)) ?>;
@@ -234,8 +233,7 @@ function setActiveChip(mode) {
         'Hari Ini': 'btnFilterHariIni',
         'Kemarin': 'btnFilterKemarin',
         '7 Hari': 'btnFilter7Hari',
-        'Custom': 'btnFilterCustom',
-        'Kosong': 'btnFilterKosong'
+        'Custom': 'btnFilterCustom'
     };
     Object.keys(map).forEach(k => {
         const el = document.getElementById(map[k]);
@@ -261,13 +259,6 @@ function switchLaporanPeriode(mode) {
 
     const today = new Date(window.__TODAY_KEY + 'T00:00:00');
 
-    if (mode === 'Kosong') {
-        const zeroDays = buildDays(shiftDays(today, -6), today).map(d => ({
-            dateKey: d.dateKey, d: d.d, name: d.name, omset: 0, count: 0, txs: [], is_active: true
-        }));
-        renderLaporanView(zeroDays, [], 'TOTAL OMSET (KOSONG)', 0, 'Grafik Tren Omset (Kosong)', 'Kosong');
-        return;
-    }
     if (mode === 'Kemarin') {
         const y = shiftDays(today, -1);
         const periodDays = buildDays(y, y);          // data yang dihitung
