@@ -24,6 +24,8 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
     private string $key;
     private bool $secure;
     private ?string $cachedData = null;
+    private bool $pendingClear = false;
+    private bool $wroteCookie = false;
 
     public function __construct()
     {
@@ -40,6 +42,9 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
 
     public function close(): bool
     {
+        if ($this->pendingClear && !$this->wroteCookie) {
+            $this->clearCookie();
+        }
         return true;
     }
 
@@ -90,7 +95,9 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
         $filtered = array_diff_key($arr, self::SKIP_KEYS);
 
         if ($filtered === []) {
-            return $this->clearCookie();
+            $this->pendingClear = true;
+            $this->wroteCookie = false;
+            return true;
         }
 
         $packed = serialize([
@@ -106,6 +113,8 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
         }
         $token = rtrim(strtr(base64_encode($iv . $tag . $ct), '+/', '-_'), '=');
         $this->cachedData = serialize($filtered);
+        $this->pendingClear = false;
+        $this->wroteCookie = true;
 
         if (!headers_sent()) {
             setcookie(self::COOKIE_NAME, $token, [
@@ -122,7 +131,8 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
     public function destroy(string $id): bool
     {
         $this->cachedData = '';
-        return $this->clearCookie();
+        $this->pendingClear = true;
+        return true;
     }
 
     public function gc(int $max_lifetime): int|false
