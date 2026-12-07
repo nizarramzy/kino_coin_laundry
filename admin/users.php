@@ -1,12 +1,14 @@
 <?php
+// Muat helper data.php dan jalankan check_auth_guard('pemilik') sebelum memproses POST
 require_once __DIR__ . '/../includes/data.php';
 check_auth_guard('pemilik');
 
-// Handle Add / Edit / Deactivate User POST BEFORE header output
+// Tangani POST tambah/edit/nonaktifkan pengguna ke API 'pengguna' sebelum output HTML, lalu redirect ke users.php
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
     $action = $_POST['action'];
 
     $user_error = '';
+    // Validasi input staf baru, cek duplikat username di $_SESSION['users'], lalu panggil api_call('pengguna', 'create')
     if ($action === 'add_user') {
         $nama = trim($_POST['nama'] ?? '');
         $email = trim($_POST['email'] ?? '');
@@ -46,6 +48,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
                 }
             }
         }
+    // Perbarui profil staf via api_call('pengguna', 'update') dan ganti password via api_call('pengguna', 'password') jika diisi
     } elseif ($action === 'edit_user') {
         $user_id = intval($_POST['user_id'] ?? 0);
         $nama = trim($_POST['nama'] ?? '');
@@ -93,7 +96,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
         }
     } elseif ($action === 'deactivate_user') {
         $user_id = intval($_POST['user_id'] ?? 0);
-        // Safeguard: akun Pemilik tidak boleh dihapus
+        // Penjagaan agar akun Pemilik tidak bisa dinonaktifkan sebelum panggil api_call('pengguna', 'delete')
         $target_role = '';
         foreach ($_SESSION['users'] ?? [] as $u) {
             if ((int) ($u['id'] ?? 0) === $user_id) { $target_role = strtolower($u['role'] ?? ''); break; }
@@ -115,6 +118,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
     }
 }
 
+// Set konfigurasi tab user lalu muat header.php untuk tampilan layout dan sinkronisasi data
 $page_title = 'Manajemen Pengguna - Kino Coin Laundry';
 $app_role = 'pemilik';
 $active_tab = 'user';
@@ -122,11 +126,13 @@ $active_tab = 'user';
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
+<!-- Tampilkan pesan error jika validasi atau panggilan API pengguna gagal -->
 <?php if (!empty($user_error)): ?>
     <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:16px;">
         <?= htmlspecialchars($user_error) ?>
     </div>
 <?php endif; ?>
+<!-- Header manajemen pengguna beserta tombol pembuka #modalAddUser lewat openModal() di app.js -->
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
     <div>
         <h2 style="font-size: 16px; font-weight: 800;">Manajemen Pengguna</h2>
@@ -137,7 +143,7 @@ require_once __DIR__ . '/../includes/header.php';
     </button>
 </div>
 
-<!-- List of Staff Users (P5) -->
+<!-- Daftar kartu pengguna dari $_SESSION['users'] dengan tombol editUser() dan form nonaktifkan staf ke users.php -->
 <?php foreach ($_SESSION['users'] as $u): 
     $is_owner = ($u['role'] === 'Pemilik');
 ?>
@@ -174,7 +180,7 @@ require_once __DIR__ . '/../includes/header.php';
 </div>
 <?php endforeach; ?>
 
-<!-- Modal Tambah Pengguna -->
+<!-- Modal tambah staf baru yang mengirim POST action=add_user ke users.php dan dikontrol app.js -->
 <div class="sheet-overlay" id="modalAddUser">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -216,7 +222,7 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
-<!-- Modal Edit Pengguna -->
+<!-- Modal edit staf yang diisi oleh editUser() dan mengirim POST action=edit_user ke users.php -->
 <div class="sheet-overlay" id="modalEditUser">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -249,6 +255,7 @@ require_once __DIR__ . '/../includes/header.php';
 </div>
 
 <script>
+// Isi form #modalEditUser dari data user terpilih lalu buka modal lewat openModal() di app.js
 function editUser(u) {
     document.getElementById('editUserId').value = u.id;
     document.getElementById('editUserNama').value = u.nama;
@@ -257,6 +264,7 @@ function editUser(u) {
 }
 </script>
 
+<!-- Buka kembali modal tambah atau edit otomatis lewat openModal() di app.js jika POST menghasilkan error -->
 <?php if (!empty($user_error)): ?>
 <script>
 document.addEventListener('DOMContentLoaded', function () {

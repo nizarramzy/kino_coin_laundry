@@ -1,14 +1,5 @@
 <?php
-/**
- * Klien API backend (in-process).
- *
- * Frontend memanggil controller backend yang sama dengan yang dipakai
- * api/index.php, tanpa HTTP request tambahan. Tujuannya: aturan bisnis
- * (validasi, harga, hak akses, transaksi database) hanya ada di backend.
- *
- * Catatan: pemanggilan lewat HTTP tidak dipakai karena `php -S` bawaan
- * hanya punya satu worker — request bersarang akan deadlock.
- */
+// Klien API internal: memanggil controller di backend/controllers/ langsung tanpa request HTTP tambahan
 
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/../backend/config/database.php';
@@ -18,10 +9,12 @@ require_once __DIR__ . '/../backend/models/Pengguna.php';
 require_once __DIR__ . '/../backend/models/Pelanggan.php';
 require_once __DIR__ . '/../backend/models/Shift.php';
 
+// Pastikan sesi aktif agar token CSRF dan data login terbaca oleh controller
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+// Petakan nama modul ke file controller di folder backend/controllers/
 function api_controller_file(string $module): ?string
 {
     $map = [
@@ -43,9 +36,7 @@ function api_controller_file(string $module): ?string
     return $file ? __DIR__ . '/../backend/controllers/' . $file : null;
 }
 
-/**
- * @return array{status:int, data:array}
- */
+// Jalankan controller backend secara langsung dengan menyuntikkan query, metode, CSRF, dan body
 function api_call(string $module, string $action, string $method = 'GET', array $query = [], ?array $body = null): array
 {
     $file = api_controller_file($module);
@@ -94,11 +85,13 @@ function api_call(string $module, string $action, string $method = 'GET', array 
     return ['status' => $status, 'data' => $payload];
 }
 
+// Cek apakah kode status respons dari api_call() berada di rentang sukses (2xx)
 function api_ok(array $response): bool
 {
     return $response['status'] >= 200 && $response['status'] < 300;
 }
 
+// Ambil pesan error dari respons backend untuk ditampilkan ke halaman pemanggil
 function api_error_message(array $response): string
 {
     return (string) ($response['data']['error'] ?? 'Terjadi kesalahan pada backend');

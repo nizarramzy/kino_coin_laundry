@@ -1,15 +1,17 @@
 <?php
+// Set konfigurasi tab presensi lalu muat header.php (auth guard + sync_live_database())
 $page_title = 'Presensi Kasir - Kino Coin Laundry';
 $app_role = 'pemilik';
 $active_tab = 'presensi';
 
 require_once __DIR__ . '/../includes/header.php';
 
+// Ambil dan saring log presensi kasir dari $_SESSION['presensi'] berdasarkan parameter GET ?filter=
 $filter = $_GET['filter'] ?? 'Hari Ini';
 $raw_logs = array_reverse($_SESSION['presensi'] ?? []);
 
 if ($filter === 'Bulan Lalu') {
-    $logs = []; // Empty state P6b
+    $logs = []; // Kosongkan daftar untuk tampilan data kosong Bulan Lalu
 } elseif ($filter === 'Hari Ini') {
     $today = date('Y-m-d');
     $today_str = date('d M Y');
@@ -24,6 +26,7 @@ if ($filter === 'Bulan Lalu') {
 }
 ?>
 
+<!-- Header halaman presensi dan tombol Export yang memanggil exportPresensiCSV() di app.js -->
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
     <div>
         <h2 style="font-size: 16px; font-weight: 800;">Presensi Kasir</h2>
@@ -34,7 +37,7 @@ if ($filter === 'Bulan Lalu') {
     </button>
 </div>
 
-<!-- Filter Periode (P6, P6b) -->
+<!-- Chip filter periode yang mengarahkan ke presensi.php dengan parameter ?filter= -->
 <div class="filter-scroll">
     <a href="presensi.php?filter=Hari+Ini" class="chip <?= $filter === 'Hari Ini' ? 'active' : '' ?>">Hari Ini</a>
     <a href="presensi.php?filter=7+Hari" class="chip <?= $filter === '7 Hari' ? 'active' : '' ?>">7 Hari</a>
@@ -43,13 +46,14 @@ if ($filter === 'Bulan Lalu') {
 </div>
 
 <?php if (empty($logs)): ?>
-    <!-- Empty State (P6b) -->
+    <!-- Tampilan kosong jika tidak ada log presensi pada periode terpilih -->
     <div class="card" style="text-align: center; padding: 40px 20px; color: var(--text-muted);">
         <div style="margin-bottom: 8px;"><?= get_icon("clock", 36, "#94a3b8") ?></div>
         <strong style="font-size: 14px; color: var(--text-main);">Tidak ada data presensi di periode ini</strong>
         <p style="font-size: 12px; margin-top: 4px;">Pilih filter lain untuk melihat log absensi kasir.</p>
     </div>
 <?php else: ?>
+    <!-- Daftar kartu riwayat presensi kasir hasil filter $_SESSION['presensi'] -->
     <?php foreach ($logs as $p): ?>
     <div class="card" style="margin-bottom: 10px; padding: 14px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">

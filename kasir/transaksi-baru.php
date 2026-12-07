@@ -1,9 +1,9 @@
 <?php
+// Muat helper database di includes/data.php dan batasi akses khusus kasir yang sudah presensi aktif
 require_once __DIR__ . '/../includes/data.php';
 check_auth_guard('kasir');
 
-// Wajib check-in presensi terlebih dahulu sebelum mencatat transaksi kasir.
-// Sumber kebenaran: ada/tidaknya baris shift_operasional berstatus 'aktif' di Supabase.
+// Cek shift aktif di Supabase via db_active_shift(); jika belum presensi arahkan ke index.php
 if (db_active_shift($_SESSION['username'] ?? '') === null) {
     $_SESSION['kasir_checked_in'] = false;
     $alasan = db_kasir_closed_today($_SESSION['username'] ?? '') ? 'shift_closed' : 'need_checkin';
@@ -15,7 +15,7 @@ if (db_active_shift($_SESSION['username'] ?? '') === null) {
 
 $trx_error = '';
 
-// Handle tambah pelanggan cepat dari modal form transaksi (langsung ke database)
+// Proses POST tambah pelanggan cepat (action=quick_member) dari #modalNewMember ke db_save_member() lalu redirect dengan ?scan_member=
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'quick_member') {
     $qm_nama = trim($_POST['quick_nama'] ?? '');
     $qm_wa = trim($_POST['quick_wa'] ?? '');
@@ -31,7 +31,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         exit;
     }
 
-    // Sudah terdaftar? Pakai data lama supaya tidak dobel
+    // Cek nomor WhatsApp di $_SESSION['members'] agar langsung memakai data member lama jika sudah terdaftar
     $existing = null;
     foreach ($_SESSION['members'] ?? [] as $m) {
         if (($m['wa'] ?? '') === $qm_wa) { $existing = $m; break; }
@@ -51,7 +51,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
     exit;
 }
 
-// Handle Save Transaction POST
+// Proses POST simpan transaksi utama (action=save_trx) dari #formTransaksiBaru
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'save_trx') {
     $nama = trim($_POST['nama_pelanggan'] ?? '');
     $wa = trim($_POST['wa_pelanggan'] ?? '');
@@ -71,7 +71,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && 
     $koin_cuci = intval($_POST['koin_cuci'] ?? 0);
     $koin_kering = intval($_POST['koin_kering'] ?? 0);
 
-    // Find selected service
+    // Cari layanan yang dipilih dari $_SESSION['services'] (dimuat dari includes/data.php)
     $selected_service = null;
     foreach ($_SESSION['services'] as $s) {
         if ($s['id'] === $service_id) {
@@ -81,10 +81,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && 
     }
     if (!$selected_service) $selected_service = $_SESSION['services'][0];
 
-    // Mode harga layanan:
-    //  block  = per blok 7,5 kg (1 putaran mesin), berat dibulatkan ke atas
-    //  per_kg = linear per kg (Lipat)
-    //  unit   = per unit (Extra Spin, Extra Dry)
+    // Tentukan mode hitung tarif layanan: per blok 7,5 kg (block), per kg (per_kg), atau per unit (unit)
     $nama_layanan = strtolower(trim($selected_service['nama']));
     $block_services = ['cuci', 'kering', 'cuci kering', 'cuci + kering', 'cuci kering drop off'];
     $linear_services = ['lipat'];
@@ -149,8 +146,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && 
     $is_token = ($selected_service['kategori'] === 'SELF_SERVICE');
 
     if ($is_token) {
-        // Koin selalu dihitung sistem dari layanan + jumlah putaran.
-        // Input koin di form hanya tampilan, bukan sumber tagihan.
+        // Hitung koin cuci/kering otomatis sistem untuk layanan SELF_SERVICE (Token) atau set metode Tunai
         $putaranKoin = $pricing_mode === 'block' ? $putaran : $qty;
         $koin_cuci = (strpos($nama_layanan, 'cuci') !== false) ? $putaranKoin : 0;
         $koin_kering = (strpos($nama_layanan, 'kering') !== false) ? $putaranKoin : 0;
@@ -166,7 +162,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && 
     if (!empty($trx_error)) {
         // Validasi gagal: jangan simpan apa pun
     } else {
-        // 1. Simpan lewat controller backend
+        // Susun payload transaksi lalu simpan ke Supabase melalui db_save_transaction() di includes/data.php
     $tx_data = [
         'nama' => $nama,
         'wa' => $wa,
@@ -186,7 +182,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && 
     ];
     $saved_inv = db_save_transaction($tx_data);
 
-    // 2. Gagal simpan: tampilkan pesan error, jangan berpura-pura sukses
+    // Jika gagal simpan tampilkan error; jika sukses arahkan ke index.php?toast=saved
     if (!$saved_inv) {
         $db_err = $GLOBALS['kino_last_db_error'] ?? '';
         $trx_error = 'Transaksi GAGAL tersimpan ke database'
@@ -199,7 +195,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && 
     }
 }
 
-// Cek apakah ada scan member dari dashboard kasir
+// Cek parameter ?scan_member= dari scan QR atau quick member untuk prefill data pelanggan
 $scan_code = trim($_GET['scan_member'] ?? '');
 $prefilled_member = null;
 if (!empty($scan_code)) {
@@ -211,6 +207,7 @@ if (!empty($scan_code)) {
     }
 }
 
+// Set metadata halaman lalu muat layout atas dari includes/header.php
 $page_title = 'Transaksi Baru - Kino Coin Laundry';
 $app_role = 'kasir';
 $active_tab = 'transaksi';
@@ -220,7 +217,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 ?>
 
-<!-- Header Meta Sub (Persis Figma K2) -->
+<!-- Header info halaman transaksi baru beserta nama kasir dan waktu saat ini -->
 <div style="margin-bottom: 12px; font-size: 12px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center;">
     <div>
         <strong style="color: var(--text-main);">Transaksi Baru</strong>
@@ -238,7 +235,7 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
     <?php endif; ?>
 
-    <!-- Card 1: Data Pelanggan -->
+    <!-- Kartu 1: input data pelanggan, autocomplete ke assets/js/app.js, serta tombol #modalScanQr dan #modalNewMember -->
     <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
             <label class="form-label" style="margin-bottom: 0;">Pelanggan *</label>
@@ -252,14 +249,14 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         </div>
 
-        <!-- Selected Member Alert (K2c) -->
+        <!-- Banner info member terpilih dari scan QR atau parameter ?scan_member= -->
         <div id="memberSelectedBadge" style="display: <?= $prefilled_member ? 'block' : 'none' ?>; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; padding: 8px 12px; border-radius: 8px; font-size: 12px; margin-bottom: 10px;">
             <?= $prefilled_member ? 'Member Terpilih: <strong>' . htmlspecialchars($prefilled_member['nama']) . '</strong> (' . htmlspecialchars($prefilled_member['kode_kartu']) . ')' : '' ?>
         </div>
 
         <div style="position: relative;">
             <input type="text" id="inputPelangganNama" name="nama_pelanggan" class="form-control" placeholder="Ketik nama / WA / scan kartu..." value="<?= htmlspecialchars($prefilled_member['nama'] ?? ($_POST['nama_pelanggan'] ?? '')) ?>" autocomplete="off" required>
-            <!-- Dropdown Autocomplete (K2b) -->
+            <!-- Dropdown saran pelanggan yang diisi oleh handler autocomplete di assets/js/app.js -->
             <div id="customerSuggestBox" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1.5px solid var(--primary-light); border-radius: 8px; box-shadow: var(--shadow-lg); z-index: 30; max-height: 180px; overflow-y: auto;"></div>
         </div>
 
@@ -269,7 +266,7 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
     </div>
 
-    <!-- Card 2: Pemilihan Layanan -->
+    <!-- Kartu 2: pilihan cepat & dropdown layanan dari $_SESSION['services'] lewat selectServiceByCategory() di assets/js/app.js -->
     <div class="card">
         <label class="form-label">Pilih Cepat Layanan</label>
         <div class="filter-scroll" id="quickServiceChips" style="margin-bottom: 10px;">
@@ -292,7 +289,7 @@ require_once __DIR__ . '/../includes/header.php';
             </select>
         </div>
 
-        <!-- Counter Kuantitas -->
+        <!-- Pengatur kuantitas/berat cucian yang memanggil changeQty() di assets/js/app.js -->
         <div class="form-group" style="margin-bottom: 0;">
             <label class="form-label">Kuantitas (<span id="qtyUnitLabel">putaran</span>) *</label>
             <div style="display: flex; align-items: center; gap: 10px;">
@@ -304,7 +301,7 @@ require_once __DIR__ . '/../includes/header.php';
             <div id="putaranHint" style="display: none; margin-top: 8px; font-size: 11px; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 7px 10px;"></div>
         </div>
 
-        <!-- Layanan Tambahan (ADDITIONAL) -->
+        <!-- Daftar layanan tambahan (ADDITIONAL) terhubung ke changeAddon() dan clampAddon() di assets/js/app.js -->
         <?php $addon_services = array_values(array_filter($_SESSION['services'], fn($s) => $s['kategori'] === 'ADDITIONAL')); ?>
         <?php if (!empty($addon_services)): ?>
         <div style="margin-top: 18px; padding-top: 16px; border-top: 1px dashed var(--border-color, #e2e8f0);">
@@ -329,15 +326,15 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         </div>
         <?php endif; ?>
-            <!-- Alert Kuantitas 0 (K2f) -->
+            <!-- Peringatan validasi jika kuantitas bernilai 0 atau kurang -->
             <div id="kuantitasErrorAlert" style="display: none; color: #dc2626; font-size: 12px; font-weight: 700; margin-top: 6px;">
                 Kuantitas harus &gt; 0
             </div>
     </div>
 
-    <!-- Card 3: Pembayaran Token vs Tunai -->
+    <!-- Kartu 3: bagian pembayaran Token vs Tunai dan ringkasan perhitungan tagihan -->
     <div class="card">
-        <!-- Self Service Token Input Box -->
+        <!-- Input jumlah Coin Cuci dan Coin Kering khusus layanan Self Service -->
         <div id="tokenInputSection">
             <div class="card-title">
                 <span>Input Koin Yang Dibayar</span>
@@ -367,13 +364,13 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         </div>
 
-        <!-- Alert Tunai Non-Token (K2e) -->
+        <!-- Informasi pembayaran Tunai atau Transfer untuk layanan non-token -->
         <div id="tunaiAlertBox" style="display: none; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: var(--radius-md); padding: 12px; color: #15803d; font-size: 13px;">
             <strong>Pembayaran Tunai / Transfer</strong>
             <p style="font-size: 11px; margin-top: 4px;">Layanan ini dibayar Tunai / Transfer ke Kasir (tanpa token koin).</p>
         </div>
 
-        <!-- Summary Calculation Box -->
+        <!-- Kotak ringkasan total tagihan, total dibayar, dan status pembayaran -->
         <div style="background: #f8fafc; border: 1.5px dashed var(--border); border-radius: var(--radius-md); padding: 14px; margin-top: 14px;">
             <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
                 <span>Total Tagihan:</span>
@@ -390,14 +387,14 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
     </div>
 
-    <!-- Action Buttons -->
+    <!-- Tombol batal ke index.php dan tombol submit transaksi ke transaksi-baru.php -->
     <div style="display: flex; gap: 10px; margin-top: 6px;">
         <a href="index.php" class="btn btn-outline" style="width: 35%;">Batal</a>
         <button type="submit" class="btn btn-primary" style="width: 65%;">Simpan Transaksi</button>
     </div>
 </form>
 
-<!-- Modal M2 / M6b: Pelanggan Baru -->
+<!-- Modal tambah pelanggan baru yang mengirim POST action=quick_member ke transaksi-baru.php -->
 <div class="sheet-overlay" id="modalNewMember">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -435,7 +432,7 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
-<!-- Modal M1a-c: Scan QR Kartu Pelanggan (Live Webcam + Fallback Input Manual M1c) -->
+<!-- Modal scan QR kartu member (kamera atau kode manual) terhubung ke assets/js/qr.js -->
 <div class="sheet-overlay" id="modalScanQr">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -444,7 +441,7 @@ require_once __DIR__ . '/../includes/header.php';
             <button type="button" class="sheet-close" onclick="closeModal('modalScanQr')">&times;</button>
         </div>
 
-        <!-- Real Webcam / Viewfinder Container -->
+        <!-- Area viewfinder kamera webcam untuk scanner QR di assets/js/qr.js -->
         <div id="qrViewfinder" style="width: 100%; border: 2.5px dashed #ea580c; border-radius: 16px;
             background: rgba(234, 88, 12, 0.05); display: flex; flex-direction: column;
             align-items: center; justify-content: center; margin-bottom: 12px;
@@ -455,7 +452,7 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         </div>
 
-        <!-- Tombol Cepat Simulasi Barcode Pelanggan (Memudahkan Pengujian Tanpa Fisik HP) -->
+        <!-- Tombol simulasi scan barcode member lewat simulateQrScanSuccess() di assets/js/qr.js -->
         <div style="margin-bottom: 12px;">
             <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 6px;">Pindai Cepat (Simulasi Kode Member):</div>
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
@@ -482,6 +479,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 <?php if (!empty($_GET['toast'])): ?>
 <script>
+// Tampilkan notifikasi toast sesuai parameter ?toast= lewat showToast() di assets/js/app.js
 document.addEventListener('DOMContentLoaded', function () {
     var messages = {
         member_saved: ['Pelanggan baru tersimpan di database', 'success'],
@@ -497,6 +495,7 @@ document.addEventListener('DOMContentLoaded', function () {
 <?php endif; ?>
 
 <script>
+// Ekspor daftar layanan tambahan ke window.__ADDON_SERVICES untuk kalkulator harga di assets/js/app.js
 window.__ADDON_SERVICES = <?= json_encode(array_map(
     fn($a) => ['id' => (int) $a['id'], 'nama' => $a['nama'], 'tarif' => (int) $a['tarif'], 'satuan' => $a['satuan']],
     array_values(array_filter($_SESSION['services'], fn($s) => $s['kategori'] === 'ADDITIONAL'))

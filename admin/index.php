@@ -1,11 +1,12 @@
 <?php
+// Set konfigurasi tab dashboard pemilik lalu muat header.php (auth guard + sync_live_database())
 $page_title = 'Dashboard Pemilik - Kino Coin Laundry';
 $app_role = 'pemilik';
 $active_tab = 'home';
 
 require_once __DIR__ . '/../includes/header.php';
 
-// Hitung metrik omset & koin HARI INI (bukan seluruh riwayat)
+// Hitung omset, jumlah koin, dan perbandingan kemarin dari $_SESSION['transactions'] hasil sync_live_database()
 $current_tx_list = $_SESSION['transactions'] ?? [];
 $today = date('Y-m-d');
 $yesterday = date('Y-m-d', strtotime('-1 day'));
@@ -38,7 +39,7 @@ if ($omset_kemarin > 0) {
 }
 ?>
 
-<!-- Section Monitoring Bisnis (Persis Figma P1) -->
+<!-- Ringkasan metrik bisnis hari ini hasil perhitungan $_SESSION['transactions'] -->
 <div class="card" style="padding: 16px; margin-bottom: 14px;">
     <div class="card-title" style="margin-bottom: 10px;">
         <span>Monitoring Bisnis</span>
@@ -63,7 +64,7 @@ if ($omset_kemarin > 0) {
     </div>
 </div>
 
-<!-- Rekapitulasi Shift Terbaru (Persis Figma P1) -->
+<!-- Daftar rekapitulasi shift terbaru dari $_SESSION['shifts_recap'] dengan tautan ke laporan.php -->
 <div class="card">
     <div class="card-title">
         <span>Rekapitulasi Shift</span>
@@ -91,4 +92,5 @@ if ($omset_kemarin > 0) {
     <?php endforeach; ?>
 </div>
 
+<!-- Muat footer.php untuk navigasi bawah pemilik, modal logout, dan assets/js/app.js -->
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

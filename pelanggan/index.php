@@ -1,4 +1,5 @@
 <?php
+// Atur metadata halaman dan jalankan auth guard + sinkronisasi data backend lewat includes/header.php
 $page_title = 'Beranda Pelanggan - Kino Coin Laundry';
 $app_role = 'pelanggan';
 $active_tab = 'riwayat';
@@ -7,7 +8,7 @@ require_once __DIR__ . '/../includes/header.php';
 
 $filter = $_GET['filter'] ?? 'Semua';
 
-// 1. Resolve logged-in customer data dynamically from session
+// Cari data member aktif berdasarkan nama sesi di $_SESSION['members']
 $login_user_name = $_SESSION['username'] ?? 'Budi';
 
 $current_member = null;
@@ -20,7 +21,7 @@ foreach ($session_members as $m) {
     }
 }
 
-// Fallback auto-registration if newly logged in
+// Buat data member sementara di sesi jika akun pelanggan yang login belum terdaftar di daftar member
 if (!$current_member) {
     $new_id = count($session_members) + 1;
     $new_code = 'KC-P-' . str_pad($new_id, 4, '0', STR_PAD_LEFT);
@@ -37,7 +38,7 @@ if (!$current_member) {
     $_SESSION['members'][] = $current_member;
 }
 
-// 2. Filter customer transactions specifically for this user
+// Saring transaksi dari $_SESSION['transactions'] milik pelanggan ini dan hitung total koin
 $customer_txs = array_filter($session_transactions, function($t) use ($current_member) {
     return (stripos($t['pelanggan'], $current_member['nama']) !== false) ||
            (isset($t['kode_kartu']) && $t['kode_kartu'] === $current_member['kode_kartu']);
@@ -52,13 +53,14 @@ foreach ($customer_txs as $t) {
     $total_dry_count += ($t['koin_kering'] ?? 0);
 }
 
-// If it is Budi and transaction array is empty in filter, use default member stats
+// Gunakan statistik bawaan member jika hasil filter transaksi masih kosong
 if ($total_tx_count === 0 && !empty($current_member['tx_count'])) {
     $total_tx_count = $current_member['tx_count'];
     $total_wash_count = $current_member['coin_cuci'];
     $total_dry_count = $current_member['coin_kering'];
 }
 
+// Terapkan filter 7 hari terakhir dan hitung ulang ringkasan transaksi serta koin
 if ($filter === '7 Hari') {
     $seven_days_ago = date('Y-m-d', strtotime('-7 days'));
     $customer_txs = array_filter($customer_txs, function($t) use ($seven_days_ago) {
@@ -79,12 +81,12 @@ $disp_dry = $total_dry_count . ' pc';
 ?>
 
 <script>
-    // Pass current member code to client JS for dynamic QR generation
+    // Kirim kode kartu dan nama member ke JavaScript untuk render QR di assets/js/app.js
     window.__CURRENT_MEMBER_CODE = "<?= htmlspecialchars($current_member['kode_kartu']) ?>";
     window.__CURRENT_MEMBER_NAME = "<?= htmlspecialchars($current_member['nama']) ?>";
 </script>
 
-<!-- Banner Kartu Member Saya (Dinamis Sesuai Akun Pelanggan yang Login) -->
+<!-- Banner kartu member pelanggan untuk membuka modal QR lewat handleOpenCustomerQR() di assets/js/app.js -->
 <div style="background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%); border-radius: var(--radius-md); padding: 16px; color: #ffffff; display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; box-shadow: 0 4px 14px rgba(30, 58, 138, 0.25);">
     <div>
         <span style="font-size: 11px; font-weight: 700; opacity: 0.85;">ID MEMBER: <?= htmlspecialchars($current_member['kode_kartu']) ?></span>
@@ -96,7 +98,7 @@ $disp_dry = $total_dry_count . ' pc';
     </button>
 </div>
 
-<!-- Metrik Pribadi Pelanggan Dinamis -->
+<!-- Ringkasan metrik jumlah transaksi, coin cuci, dan coin kering milik pelanggan -->
 <div class="metrics-row" style="margin-bottom: 14px;">
     <div class="metric-box blue">
         <div class="label">Total Transaksi</div>
@@ -115,21 +117,21 @@ $disp_dry = $total_dry_count . ' pc';
     </div>
 </div>
 
-<!-- Riwayat Cucian & Filter (C1, C1b) -->
+<!-- Kartu daftar riwayat cucian pelanggan beserta filter periode GET ke pelanggan/index.php -->
 <div class="card">
     <div class="card-title">
         <span>Riwayat Cucian: <?= htmlspecialchars($current_member['nama']) ?></span>
         <span style="font-size: 11px; color: var(--text-muted);">Real-time tracking</span>
     </div>
 
-    <!-- Filter chips -->
+    <!-- Tombol filter periode riwayat (Semua atau 7 Hari) menuju index.php -->
     <div class="filter-scroll" style="margin-bottom: 12px;">
         <a href="index.php?filter=Semua" class="chip chip-orange <?= $filter === 'Semua' ? 'active' : '' ?>">Semua</a>
         <a href="index.php?filter=7+Hari" class="chip chip-orange <?= $filter === '7 Hari' ? 'active' : '' ?>">7 Hari</a>
     </div>
 
     <?php if (empty($customer_txs)): ?>
-        <!-- Empty State C1b -->
+        <!-- Tampilan kosong jika belum ada transaksi pada filter terpilih -->
         <div style="text-align: center; padding: 30px 10px; color: var(--text-muted); font-size: 13px;">
             <div style="margin-bottom: 8px;"><?= get_icon('master', 32, '#94a3b8') ?></div>
             <strong style="color: var(--text-main);">Belum ada transaksi pada periode ini.</strong>
@@ -155,7 +157,7 @@ $disp_dry = $total_dry_count . ' pc';
     <?php endif; ?>
 </div>
 
-<!-- Modal C2: Kartu Member Digital Pelanggan (Dinamis Sesuai Nama & QR Akun yang Login) -->
+<!-- Modal kartu member digital beserta QR Code yang diisi otomatis oleh assets/js/app.js -->
 <div class="sheet-overlay" id="modalCustomerQrCard">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -180,4 +182,5 @@ $disp_dry = $total_dry_count . ' pc';
     </div>
 </div>
 
+<!-- Muat navigasi bawah, modal logout, dan skrip utama dari includes/footer.php -->
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

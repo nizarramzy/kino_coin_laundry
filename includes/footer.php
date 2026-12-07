@@ -1,4 +1,5 @@
 <?php
+// Muat helper ikon dari includes/icons.php dan baca konfigurasi tab aktif dari halaman pemanggil
 require_once __DIR__ . '/icons.php';
 
 $app_role = $app_role ?? 'kasir';
@@ -8,8 +9,10 @@ $show_bottom_nav = $show_bottom_nav ?? true;
     </main>
 
     <?php if ($show_bottom_nav): ?>
+        <!-- Navigasi bawah dinamis sesuai role (kasir/, admin/, atau pelanggan/) -->
         <nav class="bottom-nav">
             <?php if ($app_role === 'kasir'): ?>
+                <!-- Menu navigasi kasir mengarah ke halaman di folder kasir/ dan modal keluar -->
                 <a href="index.php" class="nav-tab <?= $active_tab === 'home' ? 'active' : '' ?>">
                     <span class="tab-icon"><?= get_icon('home', 20) ?></span>
                     <span>Home</span>
@@ -32,6 +35,7 @@ $show_bottom_nav = $show_bottom_nav ?? true;
                 </a>
 
             <?php elseif ($app_role === 'pemilik'): ?>
+                <!-- Menu navigasi pemilik mengarah ke halaman manajemen di folder admin/ -->
                 <a href="index.php" class="nav-tab <?= $active_tab === 'home' ? 'active' : '' ?>">
                     <span class="tab-icon"><?= get_icon('home', 20) ?></span>
                     <span>Home</span>
@@ -54,6 +58,7 @@ $show_bottom_nav = $show_bottom_nav ?? true;
                 </a>
 
             <?php elseif ($app_role === 'pelanggan'): ?>
+                <!-- Menu navigasi pelanggan: riwayat di pelanggan/, modal QR di qr.js, dan modal keluar -->
                 <a href="index.php" class="nav-tab <?= $active_tab === 'riwayat' ? 'active' : '' ?>">
                     <span class="tab-icon"><?= get_icon('home', 20) ?></span>
                     <span>Riwayat</span>
@@ -70,7 +75,7 @@ $show_bottom_nav = $show_bottom_nav ?? true;
         </nav>
     <?php endif; ?>
 
-    <!-- Modal M5 / C3: Konfirmasi Keluar (Persis Figma) -->
+    <!-- Modal konfirmasi keluar: dikontrol assets/js/app.js dan mengarah ke logout.php -->
     <div class="sheet-overlay" id="modalLogoutConfirm">
         <div class="sheet-card">
             <div class="sheet-handle"></div>
@@ -88,9 +93,10 @@ $show_bottom_nav = $show_bottom_nav ?? true;
         </div>
     </div>
 
-</div><!-- end .app-screen -->
+</div><!-- Penutup kontainer utama .app-screen -->
 
 <?php
+// Muat library QR hanya di halaman yang butuh agar halaman lain lebih ringan
 $_current_script = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
 $_load_qr_gen = !empty($need_qr_gen)
     || str_ends_with($_current_script, '/pelanggan/index.php')
@@ -105,6 +111,7 @@ $_load_qr_scan = !empty($need_qr_scanner)
 <?php if ($_load_qr_scan): ?>
 <script src="../assets/js/vendor/html5-qrcode.min.js"></script>
 <?php endif; ?>
+<!-- Muat skrip klien API, generator/scanner QR bila dibutuhkan, dan logika utama app.js -->
 <script src="../assets/js/api.js"></script>
 <?php if ($_load_qr_gen || $_load_qr_scan): ?>
 <script src="../assets/js/qr.js"></script>

@@ -1,8 +1,6 @@
-/**
- * Kino Coin Laundry - Client API Service Module
- * Router Backend: api/index.php?module={module}&action={action}
- */
+// Modul API klien frontend yang terhubung ke endpoint api/index.php
 
+// Konfigurasi URL dasar API (menyesuaikan folder kasir/, admin/, pelanggan/) dan header CSRF dari header.php
 const API_CONFIG = {
     USE_BACKEND_API: true,
 
@@ -25,7 +23,9 @@ const API_CONFIG = {
     }
 };
 
+// Kumpulan layanan API frontend untuk berkomunikasi dengan backend
 const KinoAPI = {
+    // Cari pelanggan ke api/index.php (pelanggan.list) atau pakai __LIVE_MEMBERS bila gagal
     async searchMember(query = '') {
         if (API_CONFIG.USE_BACKEND_API) {
             try {
@@ -48,5 +48,6 @@ const KinoAPI = {
     }
 };
 
+// Ekspos API_CONFIG dan KinoAPI ke window agar bisa dipakai assets/js/app.js dan qr.js
 window.API_CONFIG = API_CONFIG;
 window.KinoAPI = KinoAPI;

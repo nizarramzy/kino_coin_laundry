@@ -1,11 +1,11 @@
 <?php
+// Muat helper di includes/data.php dan pastikan user berstatus kasir yang sudah presensi aktif
 require_once __DIR__ . '/../includes/data.php';
 check_auth_guard('kasir');
 
 $current_kasir = $_SESSION['username'] ?? '';
 
-// GUARD: Rekap & Tutup Shift hanya boleh diakses setelah kasir benar-benar
-// menekan "Mulai Shift & Presensi" (terbukti ada baris shift aktif di database).
+// Cek shift aktif di Supabase via db_active_shift(); jika belum presensi arahkan kembali ke index.php
 $active_shift_row = db_active_shift($current_kasir);
 if ($active_shift_row === null) {
     $_SESSION['kasir_checked_in'] = false;
@@ -14,7 +14,7 @@ if ($active_shift_row === null) {
     exit;
 }
 
-// Hitung total dari transaksi riil database Supabase
+// Hitung total transaksi, berat cucian, koin, dan pemasukan dari $_SESSION['transactions'] (includes/data.php)
 $current_tx_list = $_SESSION['transactions'] ?? [];
 $display_income = 0;
 $display_tx = count($current_tx_list);
@@ -29,7 +29,7 @@ foreach ($current_tx_list as $t) {
     $display_kg += floatval($t['qty_num'] ?? 1) * 7.5;
 }
 
-// Handle Close Shift POST BEFORE header output
+// Ambil info shift aktif dan tangani POST tutup shift lewat db_close_shift() sebelum output HTML
 $kasir_shift = get_active_kasir_shift($current_kasir);
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && $_POST['action'] === 'tutup_shift') {
@@ -50,6 +50,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action']) && 
     exit;
 }
 
+// Set metadata halaman lalu muat layout atas dari includes/header.php
 $page_title = 'Rekapitulasi Operasional - Kino Coin Laundry';
 $app_role = 'kasir';
 $active_tab = 'rekap';
@@ -57,6 +58,7 @@ $active_tab = 'rekap';
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
+<!-- Alert error jika proses tutup shift di db_close_shift() gagal -->
 <?php if (!empty($_SESSION['close_error'])): ?>
 <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:14px;">
     <?= htmlspecialchars($_SESSION['close_error']) ?>
@@ -68,6 +70,7 @@ require_once __DIR__ . '/../includes/header.php';
     <span style="font-size: 12px; color: var(--text-muted);"><?= htmlspecialchars($kasir_shift['nama']) ?> • <?= htmlspecialchars($kasir_shift['jam_tampil']) ?> • <?= date('d M Y') ?></span>
 </div>
 
+<!-- Ringkasan volume cucian, perolehan koin, dan tombol pembuka modal #modalTutupShift (assets/js/app.js) -->
 <div class="card">
     <div class="card-title">Volume Cucian Shift</div>
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px;">
@@ -93,7 +96,7 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
     </div>
 
-    <!-- Rekonsiliasi Kas -->
+    <!-- Ringkasan rekonsiliasi kas sistem vs kas fisik sebelum tutup shift -->
     <div class="card-title">Rekonsiliasi Kas Operasional</div>
     <div style="background: #f8fafc; border: 1.5px dashed var(--border); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
         <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
@@ -115,7 +118,7 @@ require_once __DIR__ . '/../includes/header.php';
     </button>
 </div>
 
-<!-- Modal M4: Konfirmasi Tutup Shift -->
+<!-- Modal konfirmasi tutup shift yang mengirim POST action=tutup_shift ke rekap.php -->
 <div class="sheet-overlay" id="modalTutupShift">
     <div class="sheet-card">
         <div class="sheet-handle"></div>

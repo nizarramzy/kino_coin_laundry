@@ -1,4 +1,5 @@
 <?php
+// Set metadata halaman, muat layout dari includes/header.php, lalu saring transaksi shift sesuai parameter ?filter=
 $page_title = 'Daftar Transaksi - Kino Coin Laundry';
 $app_role = 'kasir';
 $active_tab = 'transaksi';
@@ -25,20 +26,21 @@ if ($filter === 'Self Service') {
     </a>
 </div>
 
+<!-- Banner pengingat jika kasir belum presensi aktif menurut db_active_shift() di includes/data.php -->
 <?php if (db_active_shift($_SESSION['username'] ?? '') === null): ?>
 <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:10px 12px; border-radius:10px; font-size:11px; font-weight:600; margin-bottom:12px;">
     Belum presensi. Halaman ini hanya menampilkan transaksi shift yang sedang aktif — mulai shift di Beranda untuk mencatat transaksi baru.
 </div>
 <?php endif; ?>
 
-<!-- Filter Chips: Semua, Self Service, Drop Off -->
+<!-- Filter kategori transaksi lewat tautan GET ke transaksi.php?filter=... -->
 <div class="filter-scroll">
     <a href="transaksi.php?filter=Semua" class="chip <?= $filter === 'Semua' ? 'active' : '' ?>">Semua</a>
     <a href="transaksi.php?filter=Self+Service" class="chip <?= $filter === 'Self Service' ? 'active' : '' ?>">Self Service</a>
     <a href="transaksi.php?filter=Drop+Off" class="chip <?= $filter === 'Drop Off' ? 'active' : '' ?>">Drop Off</a>
 </div>
 
-<!-- List of Transactions -->
+<!-- Daftar kartu transaksi shift aktif dari $_SESSION['transactions'] dengan klik ke showInvoiceDetail() -->
 <?php if (empty($tx_list)): ?>
     <div class="card" style="text-align: center; padding: 30px; color: var(--text-muted); font-size: 13px;">
         Tidak ada transaksi pada kategori ini.
@@ -74,10 +76,10 @@ if ($filter === 'Self Service') {
     <?php endforeach; ?>
 <?php endif; ?>
 
-<!-- Floating Action Button + -->
+<!-- Tombol melayang tambah transaksi baru menuju transaksi-baru.php -->
 <a href="transaksi-baru.php" class="fab-btn" title="Transaksi Baru">+</a>
 
-<!-- Modal M2 / M3: Detail Transaksi -->
+<!-- Modal detail transaksi yang diisi oleh showInvoiceDetail() dan ditutup lewat closeModal() di assets/js/app.js -->
 <div class="sheet-overlay" id="modalTrxDetail">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -96,6 +98,7 @@ if ($filter === 'Self Service') {
 </div>
 
 <script>
+// Isi rincian layanan dan pembayaran token/tunai lalu buka modal #modalTrxDetail via openModal() di assets/js/app.js
 function showInvoiceDetail(trx) {
     document.getElementById('detailInvoiceId').textContent = trx.id;
     document.getElementById('detailCustomerName').textContent = trx.pelanggan;

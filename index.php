@@ -1,10 +1,12 @@
 <?php
+// Mulai sesi PHP serta muat helper data dan ikon dari includes/data.php dan includes/icons.php
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/includes/data.php';
 require_once __DIR__ . '/includes/icons.php';
 
+// Siapkan teks deskripsi dan daftar kartu fitur utama untuk tampilan HP & desktop
 $landing_desc = 'Sistem manajemen operasional laundry modern berbasis koin. Kelola transaksi, pantau bisnis, dan cek riwayat cucian dalam satu aplikasi.';
 $landing_features = [
     [
@@ -40,16 +42,16 @@ $landing_features = [
     <!-- Toast Notification Container (dikelola otomatis oleh app.js & hilang dalam 3 detik) -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <!-- ================= TAMPILAN HP (PERSIS FIGMA) ================= -->
+    <!-- Tampilan versi mobile: tombol staf, logo, fitur layanan, dan CTA pelanggan -->
     <div class="lp-mobile">
         <div>
-            <!-- Tombol Kasir | Pemilik di pojok kanan atas -->
+            <!-- Tautan login staf di pojok kanan atas menuju login-kasir.php dan login-pemilik.php -->
             <div class="landing-top-nav">
                 <a href="login-kasir.php" class="btn-role-tag">Kasir</a>
                 <a href="login-pemilik.php" class="btn-role-tag">Pemilik</a>
             </div>
 
-            <!-- Hero Brand -->
+            <!-- Logo, judul utama, dan deskripsi singkat Kino Coin Laundry -->
             <img src="assets/img/logo-kino-white.png" alt="Kino Coin Laundry"
                  style="width: 160px; max-width: 55%; height: auto; display: block; margin-bottom: 14px; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.22));">
             <h1 style="font-size: 28px; font-weight: 900; line-height: 1.2; margin-bottom: 8px;">Kino Coin Laundry</h1>
@@ -57,7 +59,7 @@ $landing_features = [
                 <?= htmlspecialchars($landing_desc) ?>
             </p>
 
-            <!-- 3 Feature Cards with SVG Vector Icons (Persis Figma A1) -->
+            <!-- Daftar 3 kartu fitur utama memakai ikon SVG dari includes/icons.php -->
             <?php foreach ($landing_features as $feat): ?>
             <div class="feature-card-landing">
                 <div class="icon-circle-landing">
@@ -71,7 +73,7 @@ $landing_features = [
             <?php endforeach; ?>
         </div>
 
-        <!-- CTA Buttons Bawah -->
+        <!-- Tombol aksi pelanggan menuju pelanggan/login.php dan pelanggan/daftar.php -->
         <div style="margin-top: 24px;">
             <a href="pelanggan/login.php" class="btn btn-orange" style="margin-bottom: 10px; font-size: 15px; padding: 14px;">
                 Masuk Pelanggan
@@ -87,9 +89,10 @@ $landing_features = [
         </div>
     </div>
 
-    <!-- ================= TAMPILAN DESKTOP (gaya sama, melebar) ================= -->
+    <!-- Tampilan versi desktop: navbar, hero, jam operasional live, dan grid fitur -->
     <div class="lp-desktop">
         <div class="lp-shell">
+            <!-- Navbar desktop menuju index.php, login-kasir.php, dan login-pemilik.php -->
             <header class="lp-nav">
                 <a href="index.php" class="lp-brand">
                     <span class="lp-brand-mark"><img src="assets/img/logo-kino-white.png" alt="Kino Coin Laundry"></span>
@@ -101,6 +104,7 @@ $landing_features = [
                 </nav>
             </header>
 
+            <!-- Hero desktop dengan tombol ke pelanggan/login.php, pelanggan/daftar.php, dan panel status jam dari landing.js -->
             <main class="lp-hero">
                 <div>
                     <img src="assets/img/logo-kino-white.png" alt="Kino Coin Laundry" class="lp-logo-hero">
@@ -147,6 +151,7 @@ $landing_features = [
                 </div>
             </main>
 
+            <!-- Grid kartu fitur utama untuk layar desktop -->
             <section class="lp-features">
                 <div class="lp-feature-grid">
                     <?php foreach ($landing_features as $feat): ?>
@@ -170,6 +175,7 @@ $landing_features = [
 
 </div>
 
+<!-- Muat assets/js/app.js untuk toast dan assets/js/landing.js untuk jam serta info shift live -->
 <script src="assets/js/app.js"></script>
 <script defer src="assets/js/landing.js"></script>
 </body>

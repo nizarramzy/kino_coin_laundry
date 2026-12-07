@@ -1,14 +1,16 @@
 <?php
+// Muat helper data & sesi dari includes/data.php lalu batasi akses khusus role kasir
 require_once __DIR__ . '/../includes/data.php';
 check_auth_guard('kasir');
 
-// Handle Check-in POST BEFORE header output
+// Ambil nama kasir aktif dan jadwal shift dari includes/data.php
 $current_kasir_name = $_SESSION['username'] ?? 'Daniel';
 $kasir_shift = get_active_kasir_shift($current_kasir_name);
 
-// Validasi penugasan kasir ke shift (roster dari Pemilik)
+// Validasi penugasan kasir ke shift lewat kasir_shift_assignment() di includes/data.php
 $shift_assignment = kasir_shift_assignment($current_kasir_name, $kasir_shift);
 
+// Tangani form POST mulai shift sebelum output HTML, simpan ke Supabase via db_start_shift() lalu redirect ke index.php
 if (isset($_POST['action']) && $_POST['action'] === 'mulai_shift') {
     if (!$shift_assignment['allowed']) {
         $_SESSION['kasir_checked_in'] = false;
@@ -29,19 +31,20 @@ if (isset($_POST['action']) && $_POST['action'] === 'mulai_shift') {
     exit;
 }
 
+// Set metadata halaman dan muat layout header serta data sesi dari includes/header.php
 $page_title = 'Dashboard Kasir - Kino Coin Laundry';
 $app_role = 'kasir';
 $active_tab = 'home';
 
 require_once __DIR__ . '/../includes/header.php';
 
-// Check if check-in needed (Modal M1) - sumber kebenaran: shift_operasional di Supabase
+// Cek status presensi shift aktif di Supabase via db_active_shift() untuk memicu modal #modalMulaiShift
 $active_shift_row = db_active_shift($current_kasir_name);
 $shift_closed_today = ($active_shift_row === null) && db_kasir_closed_today($current_kasir_name);
 $need_checkin = ($active_shift_row === null && !$shift_closed_today);
 $_SESSION['kasir_checked_in'] = !$need_checkin;
 
-// Peringatan kalau shift masih terbuka tapi sudah lewat jam selesai
+// Cek apakah shift aktif sudah melewati jam selesai untuk menampilkan banner pengingat tutup shift
 $shift_overtime = false;
 if ($active_shift_row !== null && !empty($active_shift_row['jam_selesai'])) {
     $batas = strtotime(date('Y-m-d', strtotime($active_shift_row['mulai_pada'])) . ' ' . substr($active_shift_row['jam_selesai'], 0, 5));
@@ -51,7 +54,7 @@ if ($active_shift_row !== null && !empty($active_shift_row['jam_selesai'])) {
     $shift_overtime = $batas !== false && time() > $batas;
 }
 
-// Hitung metrik shift kasir langsung dari transaksi riil database Supabase
+// Hitung ringkasan pemasukan dan koin shift dari $_SESSION['transactions'] (hasil muat includes/data.php)
 $current_tx_list = $_SESSION['transactions'] ?? [];
 $total_live_income = 0;
 $total_live_tx = count($current_tx_list);
@@ -72,6 +75,7 @@ $disp_dry = $total_live_dry . ' pcs';
 $disp_dry_val = format_rupiah($total_live_dry * 10000);
 ?>
 
+<!-- Banner notifikasi error presensi, shift selesai hari ini, dan shift melewati jam tutup -->
 <?php if (!empty($_SESSION['checkin_error'])): ?>
 <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:14px;">
     <?= htmlspecialchars($_SESSION['checkin_error']) ?>
@@ -92,7 +96,7 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
 </div>
 <?php endif; ?>
 
-<!-- Tombol Aksi Cepat (Persis Figma K1) -->
+<!-- Tombol aksi cepat menuju halaman transaksi-baru.php dan pembuka modal #modalScanQr (assets/js/app.js) -->
 <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 10px; margin-bottom: 16px;">
     <a href="transaksi-baru.php" class="btn btn-primary" style="padding: 12px; font-size: 13px;">
         <span>+ Transaksi Baru</span>
@@ -102,7 +106,7 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     </button>
 </div>
 
-<!-- Ringkasan Shift (Metrik 3 Box) -->
+<!-- Kartu ringkasan pemasukan, Coin Cuci, dan Coin Kering dari transaksi shift berjalan -->
 <div class="card" style="padding: 16px; margin-bottom: 14px;">
     <div class="card-title" style="margin-bottom: 10px;">
         <span>Ringkasan Shift</span>
@@ -127,13 +131,13 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     </div>
 </div>
 
-<!-- Banner Info Operasional Token vs Tunai -->
+<!-- Banner informasi aturan pembayaran koin (Self Service) vs tunai (Drop Off/retail) -->
 <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: var(--radius-md); padding: 10px 14px; font-size: 12px; color: #1e40af; margin-bottom: 16px; display: flex; align-items: center; gap: 8px;">
     <?= get_icon('info', 18, '#1e40af') ?>
     <span>Pembayaran koin khusus Self Service. Drop off / retail dibayar tunai.</span>
 </div>
 
-<!-- Daftar Transaksi Terakhir -->
+<!-- Daftar 4 transaksi terakhir shift ini dengan tautan ke transaksi.php dan detail ke showInvoiceDetail() -->
 <div class="card">
     <div class="card-title">
         <span>Transaksi Terakhir</span>
@@ -173,10 +177,10 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     <?php endforeach; ?>
 </div>
 
-<!-- Floating Action Button + (Persis Figma K1) -->
+<!-- Tombol melayang tambah transaksi baru menuju transaksi-baru.php -->
 <a href="transaksi-baru.php" class="fab-btn" title="Transaksi Baru">+</a>
 
-<!-- Modal M1: Mulai Shift -->
+<!-- Modal presensi mulai shift: submit POST ke index.php atau keluar lewat ../logout.php jika terkunci -->
 <div class="sheet-overlay <?= $need_checkin ? 'active' : '' ?>" id="modalMulaiShift">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -226,7 +230,7 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     </div>
 </div>
 
-<!-- Modal M2 / M3: Detail Transaksi -->
+<!-- Modal rincian transaksi yang datanya diisi showInvoiceDetail() dan ditutup lewat closeModal() di assets/js/app.js -->
 <div class="sheet-overlay" id="modalTrxDetail">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -246,7 +250,7 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     </div>
 </div>
 
-<!-- Modal M1a-c: Scan QR Kartu Pelanggan (Live Webcam + Fallback Input Manual M1c) -->
+<!-- Modal scan QR kartu member (kamera atau input manual) terhubung ke assets/js/qr.js -->
 <div class="sheet-overlay" id="modalScanQr">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -287,6 +291,7 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
 </div>
 
 <script>
+// Isi rincian token/tunai pada modal #modalTrxDetail lalu tampilkan lewat openModal() di assets/js/app.js
 function showInvoiceDetail(trx) {
     document.getElementById('detailInvoiceId').textContent = trx.id;
     document.getElementById('detailCustomerName').textContent = trx.pelanggan;

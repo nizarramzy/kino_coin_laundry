@@ -1,4 +1,5 @@
-﻿(function () {
+﻿// Skrip halaman beranda (index.php) untuk jam real-time, status shift, dan efek kursor
+(function () {
     var root = document.getElementById('lpRoot');
     if (!root) return;
 
@@ -6,12 +7,14 @@
     var dateEl = document.getElementById('lpDate');
     var shiftEl = document.getElementById('lpShift');
 
+    // Tentukan label shift aktif di beranda berdasarkan jam perangkat pengguna
     function shiftFor(hour) {
         if (hour >= 6 && hour < 12) return 'Shift Pagi';
         if (hour >= 12 && hour < 18) return 'Shift Siang';
         if (hour >= 18) return 'Shift Malam';
         return 'Shift Midnight';
     }
+    // Perbarui jam, tanggal lokal, dan teks shift pada elemen #lpClock, #lpDate, dan #lpShift di index.php
     function tick() {
         if (!clock) return;
         var now = new Date();
@@ -30,6 +33,7 @@
     var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var fine = window.matchMedia('(pointer: fine)').matches;
 
+    // Aktifkan efek sorot cahaya mengikuti kursor di latar #lpRoot pada index.php
     if (fine && !reduce) {
         root.addEventListener('mousemove', function (e) {
             var r = root.getBoundingClientRect();
@@ -38,6 +42,7 @@
         });
     }
 
+    // Aktifkan efek miring 3D pada kartu #lpCard di index.php saat kursor bergerak di atasnya
     var card = document.getElementById('lpCard');
     if (card && fine && !reduce) {
         var wrap = card.parentElement;

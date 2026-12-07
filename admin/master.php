@@ -1,10 +1,11 @@
 <?php
+// Muat helper data.php dan jalankan check_auth_guard('pemilik') sebelum memproses form POST
 require_once __DIR__ . '/../includes/data.php';
 check_auth_guard('pemilik');
 
 $shift_error = '';
 
-// Handle Add/Edit Shift POST
+// Tangani POST tambah/edit shift ke API 'shift' & db_save_shift_roster(), lalu sinkronkan via sync_live_database()
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
 
     // Ambil pilihan kasir dari checkbox. Kosong = tidak ada kasir ditugaskan.
@@ -12,7 +13,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
         ? array_values(array_filter(array_map('intval', $_POST['selected_staff'])))
         : [];
 
-    // Nama kasir terpilih (dipakai untuk roster sesi & tampilan)
+    // Ambil daftar nama kasir dari $_SESSION['users'] berdasarkan checkbox selected_staff
     $selected_names = [];
     foreach (($_SESSION['users'] ?? []) as $u) {
         if (in_array((int) ($u['id'] ?? 0), $selected_ids, true)) {
@@ -20,6 +21,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
         }
     }
 
+    // Validasi duplikasi nama shift lalu kirim ke api_call('shift', 'create') dan redirect ke master.php?tab=shift
     if ($_POST['action'] === 'add_shift') {
         $nama = trim($_POST['nama_shift'] ?? '');
         $mulai = trim($_POST['mulai'] ?? '08:00');
@@ -59,6 +61,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
                 exit;
             }
         }
+    // Perbarui data shift via api_call('shift', 'update'), simpan roster kasir, lalu redirect ke master.php?tab=shift
     } elseif ($_POST['action'] === 'edit_shift') {
         $shift_id = intval($_POST['shift_id'] ?? 0);
         $nama = trim($_POST['nama_shift'] ?? '');
@@ -86,13 +89,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
     }
 }
 
+// Set konfigurasi tab master lalu muat header.php untuk tampilan layout dan sinkronisasi data
 $page_title = 'Master Data - Kino Coin Laundry';
 $app_role = 'pemilik';
 $active_tab = 'master';
 
 require_once __DIR__ . '/../includes/header.php';
 
-// Ambil daftar kasir dari data manajemen pengguna untuk multiple choose
+// Saring daftar staf Kasir dari $_SESSION['users'] untuk pilihan checkbox di modal tambah/edit shift
 $kasir_users = array_filter($_SESSION['users'] ?? [], function($u) {
     return ($u['role'] ?? '') === 'Kasir';
 });
@@ -102,6 +106,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
 
 ?>
 
+<!-- Tampilkan pesan error jika validasi atau panggilan API shift gagal -->
 <?php if (!empty($shift_error)): ?>
 <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:14px;">
     <?= htmlspecialchars($shift_error) ?>
@@ -113,7 +118,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
     <span style="font-size: 11px; color: var(--text-muted);">Pengaturan katalog layanan &amp; shift</span>
 </div>
 
-<!-- Toggle Tabs: Layanan vs Shift (Figma P3, P4) -->
+<!-- Navigasi sub-tab Layanan dan Shift yang mengarah ke master.php?tab=layanan atau ?tab=shift -->
 <div class="master-tabs" style="display: flex; background: #e2e8f0; border-radius: var(--radius-md); padding: 4px; margin-bottom: 16px;">
     <a href="master.php?tab=layanan" style="flex: 1; text-align: center; padding: 8px; font-size: 13px; font-weight: 800; text-decoration: none; border-radius: 8px; <?= $subtab === 'layanan' ? 'background: white; color: #1e3a8a; box-shadow: 0 2px 6px rgba(0,0,0,0.06);' : 'color: #64748b;' ?>">
         Layanan
@@ -124,7 +129,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
 </div>
 
 <?php if ($subtab === 'layanan'): ?>
-    <!-- 1. Group Self Service (Token) -->
+    <!-- Daftar layanan kategori SELF_SERVICE dari $_SESSION['services'] hasil sync_live_database() -->
     <div class="card">
         <div class="card-title">
             <span>SELF SERVICE (TOKEN)</span>
@@ -143,7 +148,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
         <?php endforeach; ?>
     </div>
 
-    <!-- 2. Group Drop Off (Tunai) -->
+    <!-- Daftar layanan kategori DROP_OFF dari $_SESSION['services'] -->
     <div class="card">
         <div class="card-title">
             <span>DROP OFF (TUNAI)</span>
@@ -162,7 +167,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
         <?php endforeach; ?>
     </div>
 
-    <!-- 3. Group Additional (Tunai) -->
+    <!-- Daftar layanan kategori ADDITIONAL dari $_SESSION['services'] -->
     <div class="card">
         <div class="card-title">
             <span>ADDITIONAL (TUNAI)</span>
@@ -182,7 +187,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
     </div>
 
 <?php else: ?>
-    <!-- TAB SHIFT (P4) -->
+    <!-- Tab daftar shift kerja dari $_SESSION['shifts'] dengan tombol modal tambah via app.js & editShift() -->
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
         <span style="font-size: 13px; font-weight: 700;">Daftar Shift Kerja</span>
         <button type="button" class="btn btn-primary" style="width: auto; padding: 6px 14px; font-size: 12px;" onclick="openModal('modalAddShift')">
@@ -209,7 +214,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
 
 <?php endif; ?>
 
-<!-- Modal M8: Tambah Shift -->
+<!-- Modal tambah shift yang mengirim POST action=add_shift ke master.php?tab=shift dan dikelola app.js -->
 <div class="sheet-overlay" id="modalAddShift">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -255,7 +260,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
     </div>
 </div>
 
-<!-- Modal M10: Edit Shift -->
+<!-- Modal edit shift yang diisi oleh editShift() dan mengirim POST action=edit_shift ke master.php?tab=shift -->
 <div class="sheet-overlay" id="modalEditShift">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -303,6 +308,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
 </div>
 
 <script>
+// Isi form #modalEditShift dan centang kasir bertugas lalu buka modal lewat openModal() di app.js
 function editShift(sh) {
     document.getElementById('editShiftId').value = sh.id;
     document.getElementById('editShiftName').value = sh.nama;

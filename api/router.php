@@ -3,11 +3,7 @@ declare(strict_types=1);
 
 ini_set('display_errors', '0');
 
-/**
- * Stateless encrypted cookie session handler for Vercel Serverless PHP.
- * Persists auth/state session keys across serverless containers without
- * modifying any database tables or application files.
- */
+// Penangan sesi berbasis cookie terenkripsi AES-256-GCM agar login tetap awet di Vercel serverless
 final class VercelCookieSessionHandler implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
 {
     private const COOKIE_NAME = 'kino_sess';
@@ -27,6 +23,7 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
     private ?string $pendingCookie = null;
     private bool $shouldClear = false;
 
+    // Siapkan kunci enkripsi dari variabel lingkungan dan deteksi apakah koneksi memakai HTTPS
     public function __construct()
     {
         $secret = (string) (getenv('DB_PASSWORD') ?: getenv('POSTGRES_PASSWORD') ?: 'kino-fallback-key');
@@ -45,6 +42,7 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
         return true;
     }
 
+    // Tulis header Set-Cookie kino_sess atau hapus cookie saat respons selesai dikirim
     public function emitCookieHeader(): void
     {
         if (headers_sent()) {
@@ -73,6 +71,7 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
         return $this->write($id, $data);
     }
 
+    // Dekripsi cookie kino_sess menjadi data sesi PHP saat request masuk
     public function read(string $id): string|false
     {
         if ($this->cachedData !== null) {
@@ -101,6 +100,7 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
         return $this->cachedData;
     }
 
+    // Enkripsi data sesi (kecuali cache besar di SKIP_KEYS) ke cookie kino_sess
     public function write(string $id, string $data): bool
     {
         $arr = @unserialize($data, ['allowed_classes' => false]);
@@ -133,6 +133,7 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
         return true;
     }
 
+    // Tandai sesi dan cookie kino_sess untuk dihapus saat pengguna logout
     public function destroy(string $id): bool
     {
         $this->cachedData = '';
@@ -161,6 +162,7 @@ final class VercelCookieSessionHandler implements SessionHandlerInterface, Sessi
     }
 }
 
+// Daftarkan handler cookie sesi dan pastikan cookie dikirim sebelum output dikirim ke browser
 ob_start();
 ini_set('session.serialize_handler', 'php_serialize');
 $sessionHandler = new VercelCookieSessionHandler();
@@ -179,6 +181,7 @@ $projectRoot = dirname(__DIR__);
 $uriPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $normalized = '/' . ltrim($uriPath, '/');
 
+// Daftar rute URL yang dipetakan ke file halaman PHP atau api/index.php
 $routes = [
     '/'                        => 'index.php',
     '/index.php'               => 'index.php',
@@ -206,6 +209,7 @@ $routes = [
     '/pelanggan/login.php'     => 'pelanggan/login.php',
 ];
 
+// Kembalikan respons 404 jika URL atau file target tidak ada di peta rute
 if (!isset($routes[$normalized])) {
     http_response_code(404);
     header('Content-Type: text/plain; charset=utf-8');
@@ -223,6 +227,7 @@ if (!is_file($targetFile)) {
     exit;
 }
 
+// Sesuaikan variabel server dan direktori kerja lalu jalankan file halaman target
 $_SERVER['SCRIPT_FILENAME'] = $targetFile;
 $_SERVER['SCRIPT_NAME'] = '/' . $relativeFile;
 $_SERVER['PHP_SELF'] = '/' . $relativeFile;

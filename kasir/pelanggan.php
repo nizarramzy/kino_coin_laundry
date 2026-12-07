@@ -1,11 +1,12 @@
 <?php
+// Muat helper database di includes/data.php dan batasi akses khusus role kasir
 require_once __DIR__ . '/../includes/data.php';
 
 check_auth_guard('kasir');
 
 $member_error = '';
 
-// Handle Add Member POST
+// Proses form POST tambah pelanggan baru dari #modalAddMember lalu simpan ke Supabase via db_save_member()
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $nama = trim($_POST['nama'] ?? '');
     $wa = trim($_POST['wa'] ?? '');
@@ -23,7 +24,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     } elseif (strlen($password) < 8) {
         $member_error = 'Password pelanggan minimal 8 karakter.';
     } else {
-        // Cek duplikasi nomor WhatsApp pelanggan
+        // Cek duplikasi nomor WhatsApp di $_SESSION['members'] agar pelanggan tidak terdaftar ganda
         $is_duplicate = false;
         foreach ($_SESSION['members'] as $m) {
             if ($m['wa'] === $wa) {
@@ -47,6 +48,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 }
 
+// Set metadata halaman untuk includes/header.php dan filter daftar member berdasarkan parameter ?q=
 $page_title = 'Pelanggan Member - Kino Coin Laundry';
 $app_role = 'kasir';
 $active_tab = 'pelanggan';
@@ -65,6 +67,7 @@ if (!empty($search)) {
 }
 ?>
 
+<!-- Header daftar member dan tombol pembuka modal #modalAddMember lewat assets/js/app.js -->
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
     <div>
         <h2 style="font-size: 16px; font-weight: 800;">Pelanggan Member</h2>
@@ -81,12 +84,12 @@ if (!empty($search)) {
     </div>
 <?php endif; ?>
 
-<!-- Search Bar -->
+<!-- Kolom pencarian member yang mengirim parameter GET ?q= ke pelanggan.php -->
 <form action="pelanggan.php" method="GET" style="margin-bottom: 14px;">
     <input type="text" name="q" class="form-control" placeholder="Cari nama / WA / kode..." value="<?= htmlspecialchars($search) ?>" onchange="this.form.submit()">
 </form>
 
-<!-- List Members -->
+<!-- Daftar kartu pelanggan dari $_SESSION['members'] dengan tombol QR menuju viewMemberCard() -->
 <?php if (empty($members)): ?>
     <div class="card" style="text-align: center; padding: 30px; color: var(--text-muted); font-size: 13px;">
         Tidak ada data member yang cocok dengan pencarian "<?= htmlspecialchars($search) ?>".
@@ -117,7 +120,7 @@ if (!empty($search)) {
     <?php endforeach; ?>
 <?php endif; ?>
 
-<!-- Modal M7: Kartu Member Digital -->
+<!-- Modal kartu member digital yang diisi viewMemberCard() dan ditutup lewat closeModal() di assets/js/app.js -->
 <div class="sheet-overlay" id="modalMemberCard">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -142,7 +145,7 @@ if (!empty($search)) {
     </div>
 </div>
 
-<!-- Modal Tambah Member -->
+<!-- Modal tambah pelanggan baru yang mengirim form POST ke pelanggan.php dengan validasi WA -->
 <div class="sheet-overlay" id="modalAddMember">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -183,12 +186,14 @@ if (!empty($search)) {
 </div>
 
 <script>
+// Filter input nomor WhatsApp agar hanya berisi angka dan tampilkan peringatan jika ada karakter lain
 function validateMemberWaInput(input) {
     const hasNonDigits = /[^0-9]/.test(input.value);
     input.value = input.value.replace(/[^0-9]/g, '');
     document.getElementById('memberWaWarning').style.display = hasNonDigits ? 'block' : 'none';
 }
 
+// Isi nama serta kode kartu ke modal #modalMemberCard lalu buka lewat openModal() di assets/js/app.js
 function viewMemberCard(m) {
     document.getElementById('cardMemberName').textContent = m.nama;
     document.getElementById('cardMemberId').textContent = m.kode_kartu;

@@ -1,4 +1,5 @@
 <?php
+// Set konfigurasi tab laporan lalu muat header.php (auth guard + sync_live_database())
 $page_title = 'Laporan Transaksi - Kino Coin Laundry';
 $app_role = 'pemilik';
 $active_tab = 'laporan';
@@ -9,7 +10,7 @@ $periode = $_GET['periode'] ?? 'Hari Ini';
 $all_session_txs = $_SESSION['transactions'] ?? [];
 $today_key = date('Y-m-d');
 
-// Omset hari ini HANYA dari transaksi bertanggal hari ini (bukan seluruh riwayat)
+// Hitung omset dan jumlah transaksi hari ini dari $_SESSION['transactions'] hasil sync_live_database()
 $today_real_omset = 0;
 $today_tx_count = 0;
 foreach ($all_session_txs as $t) {
@@ -20,6 +21,7 @@ foreach ($all_session_txs as $t) {
 }
 ?>
 
+<!-- Gaya CSS lokal untuk animasi batang grafik, chip filter periode, dan panel tanggal custom -->
 <style>
     @keyframes barRise {
         from {
@@ -91,6 +93,7 @@ foreach ($all_session_txs as $t) {
     }
 </style>
 
+<!-- Header halaman laporan dan tombol Export yang memanggil exportLaporanTransactionsCSV() di app.js -->
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
     <div>
         <h2 style="font-size: 16px; font-weight: 800;">Laporan Transaksi</h2>
@@ -101,7 +104,7 @@ foreach ($all_session_txs as $t) {
     </button>
 </div>
 
-<!-- Filter Periode (Client-side instant switch, ZERO page jump) -->
+<!-- Tombol filter periode yang memicu switchLaporanPeriode() secara client-side tanpa reload halaman -->
 <div class="filter-scroll" style="margin-bottom: 10px; display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px;">
     <button type="button" id="btnFilterHariIni" class="filter-chip-btn <?= $periode === 'Hari Ini' ? 'active' : '' ?>" onclick="switchLaporanPeriode('Hari Ini')">Hari Ini</button>
     <button type="button" id="btnFilterKemarin" class="filter-chip-btn <?= $periode === 'Kemarin' ? 'active' : '' ?>" onclick="switchLaporanPeriode('Kemarin')">Kemarin</button>
@@ -109,7 +112,7 @@ foreach ($all_session_txs as $t) {
     <button type="button" id="btnFilterCustom" class="filter-chip-btn <?= $periode === 'Custom' ? 'active' : '' ?>" onclick="switchLaporanPeriode('Custom')">Custom</button>
 </div>
 
-<!-- Custom Date Selector: Smooth Accordion (Tidak membuat layout meloncat) -->
+<!-- Panel rentang tanggal custom yang memicu applyCustomDateFilter() saat tanggal diubah -->
 <div id="customDateBox" class="custom-date-box <?= $periode === 'Custom' ? 'open' : '' ?>">
     <div class="card" style="padding: 12px; background: #eff6ff; border-color: #bfdbfe; margin-bottom: 0;">
         <span style="font-size: 11px; font-weight: 800; color: #1e3a8a; display: block; margin-bottom: 8px;">Pilih Rentang Tanggal:</span>
@@ -122,13 +125,13 @@ foreach ($all_session_txs as $t) {
     </div>
 </div>
 
-<!-- Empty State Container (Hidden by default, shown when Kosong) -->
+<!-- Tampilan kosong yang dimunculkan renderLaporanView() jika periode tidak memiliki transaksi -->
 <div id="laporanDetailEmpty" style="display: none; text-align: center; padding: 22px 14px; color: var(--text-muted); border: 1px dashed var(--border); border-radius: var(--radius-md); margin-bottom: 8px;">
     <strong id="laporanEmptyTitle" style="font-size: 13px; color: var(--text-main); display: block;">Belum ada transaksi</strong>
     <p id="laporanEmptyHint" style="font-size: 11px; margin-top: 4px; line-height: 1.6;">Grafik tetap ditampilkan. Pilih periode lain untuk melihat data.</p>
 </div>
 
-<!-- Main Omset Summary & Dynamic Animated Chart -->
+<!-- Kartu utama ringkasan omset, grafik batang tren, dan daftar detail transaksi hasil render JS -->
 <div id="laporanMainCard" class="card">
     <div id="laporanPeriodeTitle" style="font-size: 11px; color: var(--text-muted); font-weight: 700; letter-spacing: 0.5px;">TOTAL OMSET (HARI INI)</div>
     <div style="font-size: 24px; font-weight: 900; color: var(--primary-dark); margin: 4px 0 14px 0; display: flex; align-items: baseline; gap: 8px;">
@@ -136,43 +139,40 @@ foreach ($all_session_txs as $t) {
         <span id="laporanTxCount" style="font-size: 12px; font-weight: normal; color: var(--text-muted);">(<?= $today_tx_count ?> transaksi)</span>
     </div>
 
-    <!-- Dynamic 7-Day / Custom Bar Chart -->
+    <!-- Wadah grafik batang tren omset yang diisi dinamis oleh renderLaporanView() -->
     <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 12px 10px 12px; margin-bottom: 16px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
             <span id="chartSubTitle" style="font-size: 11px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px;">Grafik Tren Omset 7 Hari</span>
             <span id="chartLiveBadge" style="font-size: 10px; font-weight: 700; color: #2563eb; background: #dbeafe; padding: 2px 8px; border-radius: 12px;">Dinamis Real-Time</span>
         </div>
 
-        <!-- Chart Bars Track -->
+        <!-- Area batang grafik yang dirender ke #chartBarsContainer oleh renderLaporanView() -->
         <div id="chartBarsContainer" style="display: flex; align-items: flex-end; justify-content: space-between; height: 115px; border-bottom: 2px solid #cbd5e1; padding-bottom: 4px;">
-            <!-- Bars rendered dynamically by JS with smooth physics transition -->
+            <!-- Elemen batang diisi dinamis oleh JS -->
         </div>
 
-        <!-- X-Axis Labels -->
+        <!-- Label tanggal sumbu-X yang dirender ke #chartLabelsContainer oleh renderLaporanView() -->
         <div id="chartLabelsContainer" style="display: flex; justify-content: space-between; padding-top: 6px;">
-            <!-- Dates rendered dynamically by JS -->
+            <!-- Label tanggal diisi dinamis oleh JS -->
         </div>
     </div>
 
-    <!-- Detail Invoice List -->
+    <!-- Daftar kartu detail transaksi yang diisi ke #laporanDetailList oleh renderLaporanView() -->
     <div class="card-title">Detail Transaksi</div>
     <div id="laporanDetailList">
-        <!-- Transaction cards rendered dynamically by JS -->
+        <!-- Kartu transaksi diisi dinamis oleh JS -->
     </div>
 </div>
 
 <script>
-/* =========================================================================
-   Laporan Transaksi — 100% data riil Supabase (tanpa data dummy)
-   Semua periode (Hari Ini / Kemarin / 7 Hari / Custom) dihitung
-   dari window.__LIVE_TX yang berasal dari tabel transaksi.
-   ========================================================================= */
+// Salin data transaksi dari $_SESSION['transactions'] ke window.__LIVE_TX untuk olah grafik client-side
 window.__LIVE_TX = <?= json_encode(array_values($all_session_txs)) ?>;
 window.__TODAY_KEY = "<?= $today_key ?>";
 
 const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 let currentActiveFilter = '<?= htmlspecialchars($periode) ?>';
 
+// Fungsi bantu format tanggal Y-m-d, geser hari, dan format Rupiah untuk grafik
 function ymd(d) {
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
@@ -190,7 +190,7 @@ function shortRupiah(num) {
     return Math.round(num / 1000) + 'k';
 }
 
-/* Kelompokkan transaksi riil per tanggal */
+// Kelompokkan window.__LIVE_TX per tanggal untuk menghitung omset dan jumlah transaksi harian
 function groupTxByDate(txs) {
     const map = {};
     txs.forEach(t => {
@@ -204,7 +204,7 @@ function groupTxByDate(txs) {
     return map;
 }
 
-/* Bangun deret hari (inklusif) dari startDate s/d endDate berdasarkan data riil */
+// Bangun deret hari dari startDate sampai endDate untuk kebutuhan data grafik
 function buildDays(startDate, endDate) {
     const map = groupTxByDate(window.__LIVE_TX || []);
     const days = [];
@@ -228,6 +228,7 @@ function buildDays(startDate, endDate) {
     return days;
 }
 
+// Tandai tombol chip periode aktif lalu jalankan switchLaporanPeriode() untuk memperbarui tampilan dan URL
 function setActiveChip(mode) {
     const map = {
         'Hari Ini': 'btnFilterHariIni',
@@ -279,6 +280,7 @@ function switchLaporanPeriode(mode) {
     renderLaporanView(chartDays, collectTx(periodDays), 'TOTAL OMSET (HARI INI)', sumOmset(periodDays), 'Grafik Tren Omset 7 Hari', 'Hari Ini');
 }
 
+// Terapkan rentang tanggal custom ke renderLaporanView() atau tampilkan peringatan via showToast() di app.js
 function applyCustomDateFilter() {
     const s = document.getElementById('customStartDate');
     const e = document.getElementById('customEndDate');
@@ -303,6 +305,7 @@ function applyCustomDateFilter() {
     );
 }
 
+// Gabungkan daftar transaksi terbaru dan jumlahkan total omset dari array hari
 function collectTx(days) {
     let out = [];
     days.forEach(d => { out = out.concat(d.txs || []); });
@@ -316,6 +319,7 @@ function sumOmset(days) {
 const BULAN = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 function bulanID(m) { return BULAN[m]; }
 
+// Cari tanggal transaksi terakhir di window.__LIVE_TX untuk lompat ke filter Custom
 function lastTransactionDate() {
     const keys = (window.__LIVE_TX || []).map(t => t.filter_date).filter(Boolean).sort();
     return keys.length ? keys[keys.length - 1] : null;
@@ -333,6 +337,7 @@ function jumpToLastTransaction() {
     showToast('Menampilkan transaksi ' + String(d.getDate()).padStart(2, '0') + ' ' + bulanID(d.getMonth()) + ' ' + d.getFullYear(), 'success');
 }
 
+// Render ringkasan omset, grafik, dan daftar transaksi ke DOM serta simpan data ekspor untuk app.js
 function renderLaporanView(days, txList, titleText, totalOmset, subtitleText, periodeLabel) {
     // Grafik SELALU tampil (mengikuti UI/UX), termasuk saat periode kosong.
     const mainCard = document.getElementById('laporanMainCard');
@@ -347,7 +352,7 @@ function renderLaporanView(days, txList, titleText, totalOmset, subtitleText, pe
     document.getElementById('laporanTxCount').textContent = '(' + txList.length + ' transaksi)';
     document.getElementById('chartSubTitle').textContent = subtitleText;
 
-    // ---- Chart bars ----
+    // Bangun batang grafik dan label sumbu-X ke #chartBarsContainer dan #chartLabelsContainer
     const bars = document.getElementById('chartBarsContainer');
     const labels = document.getElementById('chartLabelsContainer');
     bars.innerHTML = '';
@@ -382,7 +387,7 @@ function renderLaporanView(days, txList, titleText, totalOmset, subtitleText, pe
         labels.appendChild(lbl);
     });
 
-    // ---- Detail list ----
+    // Render daftar transaksi ke #laporanDetailList atau tampilkan empty state jika kosong
     const list = document.getElementById('laporanDetailList');
     const note = document.getElementById('laporanDetailEmpty');
     list.innerHTML = '';
@@ -426,11 +431,13 @@ function renderLaporanView(days, txList, titleText, totalOmset, subtitleText, pe
     });
 }
 
+// Escape karakter HTML sebelum data transaksi dimasukkan ke innerHTML
 function esc(s) {
     if (s === null || s === undefined) return '';
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// Jalankan switchLaporanPeriode() awal saat halaman selesai dimuat
 document.addEventListener('DOMContentLoaded', () => {
     switchLaporanPeriode(currentActiveFilter);
 });
