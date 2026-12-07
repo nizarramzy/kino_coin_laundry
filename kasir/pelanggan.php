@@ -1,12 +1,18 @@
 <?php
-// Muat helper database di includes/data.php dan batasi akses khusus role kasir
+/*
+ * Halaman Pelanggan Member (kasir/pelanggan.php).
+ * Menampilkan daftar member terdaftar, mendukung pencarian nama/WA/kode kartu, kartu QR digital, dan pendaftaran member baru.
+ * Memuat includes/data.php dan mengunci akses khusus role kasir lewat check_auth_guard('kasir').
+ */
 require_once __DIR__ . '/../includes/data.php';
 
 check_auth_guard('kasir');
 
 $member_error = '';
 
-// Proses form POST tambah pelanggan baru dari #modalAddMember lalu simpan ke Supabase via db_save_member()
+// Tangani form POST pendaftaran pelanggan baru dari modal #modalAddMember sebelum HTML dirender.
+// Memvalidasi nama, nomor WA (angka 10-15 digit, belum duplikat di $_SESSION['members']), dan password minimal 8 karakter,
+// lalu menyimpan ke PelangganController.php (tabel pelanggan) lewat db_save_member() sebelum redirect PRG ke pelanggan.php?toast=saved.
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $nama = trim($_POST['nama'] ?? '');
     $wa = trim($_POST['wa'] ?? '');
@@ -24,7 +30,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     } elseif (strlen($password) < 8) {
         $member_error = 'Password pelanggan minimal 8 karakter.';
     } else {
-        // Cek duplikasi nomor WhatsApp di $_SESSION['members'] agar pelanggan tidak terdaftar ganda
+        // Periksa kecocokan nomor WhatsApp pada $_SESSION['members'] (hasil sinkronisasi PelangganController.php)
+        // agar tidak terjadi pendaftaran ganda dengan nomor yang sama.
         $is_duplicate = false;
         foreach ($_SESSION['members'] as $m) {
             if ($m['wa'] === $wa) {
@@ -48,7 +55,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 }
 
-// Set metadata halaman untuk includes/header.php dan filter daftar member berdasarkan parameter ?q=
+// Tetapkan metadata tab aktif, muat header & sinkronisasi data dari includes/header.php,
+// lalu saring daftar member di $_SESSION['members'] berdasarkan kata kunci pencarian GET ?q= (nama, WA, atau kode_kartu).
 $page_title = 'Pelanggan Member - Kino Coin Laundry';
 $app_role = 'kasir';
 $active_tab = 'pelanggan';
@@ -67,7 +75,10 @@ if (!empty($search)) {
 }
 ?>
 
-<!-- Header daftar member dan tombol pembuka modal #modalAddMember lewat assets/js/app.js -->
+<!--
+  Header halaman daftar member beserta jumlah hasil filter dan tombol "+ Tambah"
+  yang membuka modal #modalAddMember via openModal() di assets/js/app.js; menampilkan alert jika $member_error terisi.
+-->
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
     <div>
         <h2 style="font-size: 16px; font-weight: 800;">Pelanggan Member</h2>
@@ -84,12 +95,18 @@ if (!empty($search)) {
     </div>
 <?php endif; ?>
 
-<!-- Kolom pencarian member yang mengirim parameter GET ?q= ke pelanggan.php -->
+<!--
+  Form pencarian member: mengirim parameter GET ?q= ke pelanggan.php
+  setiap kali nilai input berubah (onchange) untuk menyaring daftar dari $_SESSION['members'].
+-->
 <form action="pelanggan.php" method="GET" style="margin-bottom: 14px;">
     <input type="text" name="q" class="form-control" placeholder="Cari nama / WA / kode..." value="<?= htmlspecialchars($search) ?>" onchange="this.form.submit()">
 </form>
 
-<!-- Daftar kartu pelanggan dari $_SESSION['members'] dengan tombol QR menuju viewMemberCard() -->
+<!--
+  Daftar kartu pelanggan dari $_SESSION['members'] (diambil dari PelangganController.php -> tabel pelanggan & hitung transaksi).
+  Tiap kartu menampilkan badge status, nomor WA, jumlah transaksi, serta tombol "Kartu QR" yang memanggil viewMemberCard().
+-->
 <?php if (empty($members)): ?>
     <div class="card" style="text-align: center; padding: 30px; color: var(--text-muted); font-size: 13px;">
         Tidak ada data member yang cocok dengan pencarian "<?= htmlspecialchars($search) ?>".
@@ -120,7 +137,10 @@ if (!empty($search)) {
     <?php endforeach; ?>
 <?php endif; ?>
 
-<!-- Modal kartu member digital yang diisi viewMemberCard() dan ditutup lewat closeModal() di assets/js/app.js -->
+<!--
+  Modal #modalMemberCard: menampilkan kartu member digital beserta kontainer #modalMemberQrContainer.
+  Saat dibuka lewat viewMemberCard(), assets/js/qr.js akan merender QR code (generateQRCode) sesuai kode_kartu pelanggan.
+-->
 <div class="sheet-overlay" id="modalMemberCard">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -145,7 +165,10 @@ if (!empty($search)) {
     </div>
 </div>
 
-<!-- Modal tambah pelanggan baru yang mengirim form POST ke pelanggan.php dengan validasi WA -->
+<!--
+  Modal #modalAddMember: form pendaftaran member baru yang melakukan POST ke pelanggan.php (ditangani db_save_member()).
+  Input nomor WA terhubung ke validateMemberWaInput() untuk memastikan hanya karakter angka yang dapat diketik.
+-->
 <div class="sheet-overlay" id="modalAddMember">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -186,14 +209,20 @@ if (!empty($search)) {
 </div>
 
 <script>
-// Filter input nomor WhatsApp agar hanya berisi angka dan tampilkan peringatan jika ada karakter lain
+/*
+ * Fungsi validateMemberWaInput(input): menyaring input nomor WhatsApp pada #modalAddMember secara real-time.
+ * Menghapus karakter selain angka 0-9 dan menampilkan pesan peringatan #memberWaWarning jika ada karakter non-digit yang masuk.
+ */
 function validateMemberWaInput(input) {
     const hasNonDigits = /[^0-9]/.test(input.value);
     input.value = input.value.replace(/[^0-9]/g, '');
     document.getElementById('memberWaWarning').style.display = hasNonDigits ? 'block' : 'none';
 }
 
-// Isi nama serta kode kartu ke modal #modalMemberCard lalu buka lewat openModal() di assets/js/app.js
+/*
+ * Fungsi viewMemberCard(m): mengisi nama dan kode kartu ke modal #modalMemberCard lalu memanggil openModal() dari assets/js/app.js.
+ * Catatan: pada akhir halaman via includes/footer.php, assets/js/qr.js mendefinisikan ulang viewMemberCard() untuk sekalian merender QR code ke #modalMemberQrContainer.
+ */
 function viewMemberCard(m) {
     document.getElementById('cardMemberName').textContent = m.nama;
     document.getElementById('cardMemberId').textContent = m.kode_kartu;

@@ -1,11 +1,15 @@
 <?php
-// Mulai sesi PHP dan muat helper api_call() dari includes/data.php
+// Halaman portal masuk khusus staf kasir Kino Coin Laundry.
+// Memulai sesi PHP jika belum aktif dan memuat helper komunikasi API (api_call, api_ok, api_error_message) dari includes/data.php.
+// Alur sukses akan menyimpan sesi kasir lalu mengarahkan pengguna ke kasir/index.php.
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/includes/data.php';
 
-// Proses login POST kasir ke AuthController ('auth/login'), cek shift di ShiftOperasionalController, lalu redirect ke kasir/index.php
+// Menangani pengiriman form login kasir (method POST), memvalidasi input, dan memverifikasi akun ke backend.
+// Mengirim username dan password via api_call('auth', 'login', 'POST') -> AuthController.php -> tabel pengguna.
+// Memastikan role akun adalah 'kasir', menyimpan sesi & token CSRF, cek shift aktif ke ShiftOperasionalController.php, lalu redirect ke kasir/index.php.
 $login_error = '';
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $username = trim($_POST['username'] ?? '');
@@ -61,7 +65,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
 <div class="login-page-wrapper">
     <div class="login-card-box">
-        <!-- Header portal login kasir -->
+        <!-- Header visual portal kasir bertema warna kasir (diatur di assets/css/auth.css) dengan logo toko.
+             Membantu membedakan halaman login kasir dari portal pemilik dan portal pelanggan. -->
         <div class="login-header-top theme-kasir">
             <img src="assets/img/logo-kino-white.png" alt="Kino Coin Laundry"
                  style="width: 150px; max-width: 62%; height: auto; display: block; margin: 0 auto 10px auto; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.22));">
@@ -76,14 +81,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             </div>
             <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 22px;">Masuk dengan akun staff Anda</p>
 
-            <!-- Tampilkan pesan error jika validasi atau login kasir gagal -->
+            <!-- Kotak peringatan error yang muncul jika validasi form kosong, kredensial salah (401), atau role akun bukan kasir.
+                 Teks diambil dari variabel $login_error yang disetel oleh blok pemrosesan POST di atas. -->
             <?php if (!empty($login_error)): ?>
                 <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:16px; line-height: 1.5;">
                     <?= htmlspecialchars($login_error) ?>
                 </div>
             <?php endif; ?>
 
-            <!-- Form login kasir: kirim POST ke login-kasir.php dan toggle password via togglePassword() di assets/js/app.js -->
+            <!-- Form login kasir: mengirim username dan password via method POST kembali ke login-kasir.php.
+                 Tombol "Lihat" memanggil togglePassword('inputPassKasir', this) dari assets/js/app.js untuk menampilkan/menyembunyikan password. -->
             <form action="login-kasir.php" method="POST" autocomplete="off">
                 <div class="form-group">
                     <label class="form-label">Username / Email</label>
@@ -105,7 +112,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 </button>
             </form>
 
-            <!-- Tautan kembali ke halaman utama index.php -->
+            <!-- Tautan navigasi kembali ke halaman utama (index.php) jika pengguna salah memilih portal login. -->
             <div style="margin-top: 22px; text-align: center;">
                 <a href="index.php" style="font-size: 13px; color: var(--text-muted); text-decoration: none; font-weight: 700;">
                     ← Kembali ke Beranda
@@ -115,7 +122,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     </div>
 </div>
 
-<!-- Muat assets/js/app.js untuk fungsi togglePassword() -->
+<!-- Memuat skrip utama assets/js/app.js agar fungsi togglePassword() pada tombol "Lihat" di form dapat berjalan. -->
 <script src="assets/js/app.js"></script>
 </body>
 </html>

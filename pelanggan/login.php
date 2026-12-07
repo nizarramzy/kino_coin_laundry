@@ -1,11 +1,15 @@
 <?php
-// Mulai sesi PHP dan muat helper api_call() dari ../includes/data.php
+// Halaman portal masuk (login) khusus pelanggan Kino Coin Laundry menggunakan nomor WhatsApp dan password.
+// Memulai sesi PHP jika belum aktif dan memuat helper API (api_call, api_ok, api_error_message) dari ../includes/data.php.
+// Jika login berhasil, pengguna disimpan ke sesi pelanggan lalu diarahkan ke pelanggan/index.php.
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/../includes/data.php';
 
-// Proses login POST pelanggan ke AuthController ('auth/login'), cek role pelanggan, lalu redirect ke pelanggan/index.php
+// Menangani submit form login pelanggan (method POST): memvalidasi WA tidak kosong dan hanya angka (/^[0-9]+$/).
+// Mengirim kredensial ke api_call('auth', 'login', 'POST') -> AuthController.php -> mengecek kolom no_hp & password_hash di tabel pelanggan.
+// Memastikan role === 'pelanggan', menyimpan customer_id, user_id, username, role, csrf ke $_SESSION, lalu redirect ke pelanggan/index.php.
 $login_error = '';
 $wa_val = trim($_POST['wa'] ?? '');
 
@@ -61,7 +65,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
 <div class="login-page-wrapper">
     <div class="login-card-box">
-        <!-- Header portal login pelanggan -->
+        <!-- Header portal login pelanggan bertema oranye (.theme-pelanggan di ../assets/css/auth.css) dengan logo toko.
+             Menandai bahwa halaman ini khusus untuk akun pelanggan, terpisah dari portal kasir dan pemilik. -->
         <div class="login-header-top theme-pelanggan">
             <img src="../assets/img/logo-kino-white.png" alt="Kino Coin Laundry"
                  style="width: 150px; max-width: 62%; height: auto; display: block; margin: 0 auto 10px auto; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.22));">
@@ -73,14 +78,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             <h2 style="font-size: 20px; font-weight: 900; color: var(--text-main); margin-bottom: 4px;">Masuk Pelanggan</h2>
             <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 22px;">Cek riwayat dan detail cucian Anda</p>
 
-            <!-- Tampilkan pesan error jika validasi atau login pelanggan gagal -->
+            <!-- Kotak pesan error apabila validasi nomor WA gagal, kredensial ditolak AuthController.php (401), atau akun ber-role staf.
+                 Isi pesan berasal dari $login_error dan disaring memakai htmlspecialchars(). -->
             <?php if (!empty($login_error)): ?>
                 <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:16px; line-height: 1.5;">
                     <?= htmlspecialchars($login_error) ?>
                 </div>
             <?php endif; ?>
 
-            <!-- Form login pelanggan: kirim POST ke pelanggan/login.php dan toggle password via togglePassword() di assets/js/app.js -->
+            <!-- Form login pelanggan: mengirim nomor WA dan password via method POST kembali ke pelanggan/login.php.
+                 Kolom WA memicu validateCustLoginWa(this) secara langsung, dan tombol "Lihat" memanggil togglePassword() di ../assets/js/app.js. -->
             <form action="login.php" method="POST" autocomplete="off">
                 <div class="form-group">
                     <label class="form-label">Nomor WhatsApp</label>
@@ -105,7 +112,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 </button>
             </form>
 
-            <!-- Tautan pendaftaran ke pelanggan/daftar.php dan kembali ke ../index.php -->
+            <!-- Tautan navigasi bagi pelanggan baru untuk mendaftar di pelanggan/daftar.php,
+                 serta tautan untuk kembali ke beranda utama (../index.php). -->
             <div style="margin-top: 20px; text-align: center; font-size: 13px;">
                 <a href="daftar.php" style="color: #ea580c; text-decoration: none; font-weight: 700;">
                     Belum punya akun? Daftar di sini
@@ -121,10 +129,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     </div>
 </div>
 
-<!-- Muat ../assets/js/app.js dan validasi angka WhatsApp secara langsung -->
+<!-- Memuat ../assets/js/app.js untuk mengaktifkan fungsi togglePassword() pada input password.
+     Skrip inline di bawahnya menangani validasi format angka WhatsApp secara langsung di sisi browser. -->
 <script src="../assets/js/app.js"></script>
 <script>
-// Tampilkan peringatan jika input nomor WhatsApp mengandung karakter selain angka
+// Memvalidasi input nomor WhatsApp (#custLoginWa) setiap kali pengguna mengetik lewat event oninput.
+// Jika ditemukan karakter selain angka (/[^0-9]/), pesan peringatan #custLoginWaWarning langsung ditampilkan tanpa menunggu submit form.
 function validateCustLoginWa(input) {
     const hasNonDigits = /[^0-9]/.test(input.value);
     document.getElementById('custLoginWaWarning').style.display = hasNonDigits ? 'block' : 'none';

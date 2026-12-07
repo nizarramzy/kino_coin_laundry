@@ -1,5 +1,7 @@
 <?php
-// Klien API internal: memanggil controller di backend/controllers/ langsung tanpa request HTTP tambahan
+// Klien API internal in-process untuk halaman PHP di folder includes/, kasir/, dan admin/.
+// Memungkinkan PHP memanggil controller di backend/controllers/ secara langsung dalam
+// satu proses tanpa request HTTP tambahan, sambil memuat helper dan model dasar yang dibutuhkan.
 
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/../backend/config/database.php';
@@ -9,12 +11,15 @@ require_once __DIR__ . '/../backend/models/Pengguna.php';
 require_once __DIR__ . '/../backend/models/Pelanggan.php';
 require_once __DIR__ . '/../backend/models/Shift.php';
 
-// Pastikan sesi aktif agar token CSRF dan data login terbaca oleh controller
+// Pastikan sesi PHP aktif sebelum controller berjalan agar data login, role,
+// dan token $_SESSION['csrf'] selalu tersedia saat dipanggil lewat api_call().
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-// Petakan nama modul ke file controller di folder backend/controllers/
+// Pemetaan whitelist dari nama modul URL ke file controller di folder backend/controllers/.
+// Modul yang tidak terdaftar di $map akan ditolak dengan null agar tidak ada file sembarang yang di-include;
+// modul 'dashboard' dan 'rekap' sama-sama diarahkan ke DashboardRekapController.php.
 function api_controller_file(string $module): ?string
 {
     $map = [
@@ -36,7 +41,10 @@ function api_controller_file(string $module): ?string
     return $file ? __DIR__ . '/../backend/controllers/' . $file : null;
 }
 
-// Jalankan controller backend secara langsung dengan menyuntikkan query, metode, CSRF, dan body
+// Jalankan controller backend secara in-process tanpa membuka koneksi HTTP baru.
+// Menyimpan sementara $_GET, REQUEST_METHOD, header CSRF, dan $GLOBALS['kino_api_body'],
+// mengeksekusi controller di scope terisolasi, menangkap respons lewat ApiResponse, lalu memulihkannya di blok finally.
+// Dipanggil oleh sync_live_database() dan seluruh fungsi db_* di includes/data.php.
 function api_call(string $module, string $action, string $method = 'GET', array $query = [], ?array $body = null): array
 {
     $file = api_controller_file($module);
@@ -85,13 +93,15 @@ function api_call(string $module, string $action, string $method = 'GET', array 
     return ['status' => $status, 'data' => $payload];
 }
 
-// Cek apakah kode status respons dari api_call() berada di rentang sukses (2xx)
+// Periksa apakah kode status HTTP hasil api_call() berada di rentang sukses (200-299).
+// Dipakai oleh fungsi-fungsi di includes/data.php sebelum membaca $response['data'].
 function api_ok(array $response): bool
 {
     return $response['status'] >= 200 && $response['status'] < 300;
 }
 
-// Ambil pesan error dari respons backend untuk ditampilkan ke halaman pemanggil
+// Ambil pesan error yang ramah pengguna dari respons gagal api_call(), atau teks bawaan jika kosong.
+// Hasilnya disimpan ke variabel global (seperti $GLOBALS['kino_last_db_error']) untuk ditampilkan di form kasir/admin.
 function api_error_message(array $response): string
 {
     return (string) ($response['data']['error'] ?? 'Terjadi kesalahan pada backend');

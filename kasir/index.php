@@ -1,16 +1,21 @@
 <?php
-// Muat helper data & sesi dari includes/data.php lalu batasi akses khusus role kasir
+/*
+ * Halaman Dashboard Kasir (kasir/index.php).
+ * Menampilkan status presensi shift, ringkasan pemasukan & koin shift berjalan, serta akses cepat ke transaksi dan scan QR.
+ * Memuat includes/data.php lalu memanggil check_auth_guard('kasir') agar hanya user ber-role kasir yang bisa mengakses halaman ini.
+ */
 require_once __DIR__ . '/../includes/data.php';
 check_auth_guard('kasir');
 
-// Ambil nama kasir aktif dan jadwal shift dari includes/data.php
+// Ambil nama kasir dari sesi serta cek jadwal shift dan penugasan roster hari ini.
+// get_active_kasir_shift() & kasir_shift_assignment() di includes/data.php terhubung ke ShiftController.php & JadwalShiftController.php (tabel shift & jadwal_shift).
 $current_kasir_name = $_SESSION['username'] ?? 'Daniel';
 $kasir_shift = get_active_kasir_shift($current_kasir_name);
 
-// Validasi penugasan kasir ke shift lewat kasir_shift_assignment() di includes/data.php
 $shift_assignment = kasir_shift_assignment($current_kasir_name, $kasir_shift);
 
-// Tangani form POST mulai shift sebelum output HTML, simpan ke Supabase via db_start_shift() lalu redirect ke index.php
+// Tangani pengiriman form POST presensi mulai shift dari modal #modalMulaiShift sebelum ada output HTML.
+// Memvalidasi roster kasir, lalu memanggil db_start_shift() -> ShiftOperasionalController.php untuk mencatat presensi ke tabel shift_operasional & jadwal_shift, kemudian redirect ke index.php.
 if (isset($_POST['action']) && $_POST['action'] === 'mulai_shift') {
     if (!$shift_assignment['allowed']) {
         $_SESSION['kasir_checked_in'] = false;
@@ -31,20 +36,23 @@ if (isset($_POST['action']) && $_POST['action'] === 'mulai_shift') {
     exit;
 }
 
-// Set metadata halaman dan muat layout header serta data sesi dari includes/header.php
+// Tetapkan metadata halaman lalu muat kerangka header dari includes/header.php.
+// includes/header.php akan menjalankan sync_live_database() dari includes/data.php untuk menyegarkan $_SESSION['transactions'] dan data operasional lainnya.
 $page_title = 'Dashboard Kasir - Kino Coin Laundry';
 $app_role = 'kasir';
 $active_tab = 'home';
 
 require_once __DIR__ . '/../includes/header.php';
 
-// Cek status presensi shift aktif di Supabase via db_active_shift() untuk memicu modal #modalMulaiShift
+// Cek apakah kasir sudah presensi aktif atau sudah menutup shift hari ini lewat ShiftOperasionalController.php (tabel shift_operasional).
+// Hasil db_active_shift() & db_kasir_closed_today() menentukan apakah modal wajib presensi (#modalMulaiShift) harus langsung terbuka.
 $active_shift_row = db_active_shift($current_kasir_name);
 $shift_closed_today = ($active_shift_row === null) && db_kasir_closed_today($current_kasir_name);
 $need_checkin = ($active_shift_row === null && !$shift_closed_today);
 $_SESSION['kasir_checked_in'] = !$need_checkin;
 
-// Cek apakah shift aktif sudah melewati jam selesai untuk menampilkan banner pengingat tutup shift
+// Hitung apakah jam sekarang sudah melewati batas jam_selesai shift aktif (termasuk shift yang melintasi tengah malam).
+// Jika $shift_overtime bernilai true, halaman akan menampilkan banner pengingat agar kasir menutup shift di kasir/rekap.php.
 $shift_overtime = false;
 if ($active_shift_row !== null && !empty($active_shift_row['jam_selesai'])) {
     $batas = strtotime(date('Y-m-d', strtotime($active_shift_row['mulai_pada'])) . ' ' . substr($active_shift_row['jam_selesai'], 0, 5));
@@ -54,7 +62,8 @@ if ($active_shift_row !== null && !empty($active_shift_row['jam_selesai'])) {
     $shift_overtime = $batas !== false && time() > $batas;
 }
 
-// Hitung ringkasan pemasukan dan koin shift dari $_SESSION['transactions'] (hasil muat includes/data.php)
+// Akumulasi total uang masuk, jumlah transaksi, Coin Cuci (Rp7.000/pcs), dan Coin Kering (Rp10.000/pcs) pada shift aktif.
+// Data bersumber dari $_SESSION['transactions'] yang disinkronkan oleh TransaksiController.php dari tabel transaksi & detail_transaksi.
 $current_tx_list = $_SESSION['transactions'] ?? [];
 $total_live_income = 0;
 $total_live_tx = count($current_tx_list);
@@ -75,7 +84,11 @@ $disp_dry = $total_live_dry . ' pcs';
 $disp_dry_val = format_rupiah($total_live_dry * 10000);
 ?>
 
-<!-- Banner notifikasi error presensi, shift selesai hari ini, dan shift melewati jam tutup -->
+<!--
+  Blok banner status shift: menampilkan error presensi ($_SESSION['checkin_error']),
+  pemberitahuan jika shift hari ini sudah ditutup ($shift_closed_today),
+  serta pengingat lembur ($shift_overtime) agar kasir segera tutup shift di kasir/rekap.php.
+-->
 <?php if (!empty($_SESSION['checkin_error'])): ?>
 <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:14px;">
     <?= htmlspecialchars($_SESSION['checkin_error']) ?>
@@ -96,7 +109,11 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
 </div>
 <?php endif; ?>
 
-<!-- Tombol aksi cepat menuju halaman transaksi-baru.php dan pembuka modal #modalScanQr (assets/js/app.js) -->
+<!--
+  Tombol aksi cepat di bagian atas dashboard kasir:
+  tombol "+ Transaksi Baru" mengarah ke kasir/transaksi-baru.php, sedangkan tombol "Scan QR"
+  memanggil openModal('modalScanQr') di assets/js/app.js yang mengaktifkan pemindai di assets/js/qr.js.
+-->
 <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 10px; margin-bottom: 16px;">
     <a href="transaksi-baru.php" class="btn btn-primary" style="padding: 12px; font-size: 13px;">
         <span>+ Transaksi Baru</span>
@@ -106,7 +123,10 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     </button>
 </div>
 
-<!-- Kartu ringkasan pemasukan, Coin Cuci, dan Coin Kering dari transaksi shift berjalan -->
+<!--
+  Kartu Ringkasan Shift: menampilkan total uang masuk, jumlah transaksi, serta jumlah dan nilai rupiah
+  Coin Cuci dan Coin Kering yang dihitung dari $_SESSION['transactions'] shift berjalan.
+-->
 <div class="card" style="padding: 16px; margin-bottom: 14px;">
     <div class="card-title" style="margin-bottom: 10px;">
         <span>Ringkasan Shift</span>
@@ -131,13 +151,19 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     </div>
 </div>
 
-<!-- Banner informasi aturan pembayaran koin (Self Service) vs tunai (Drop Off/retail) -->
+<!--
+  Banner informasi aturan operasional kasir: membedakan transaksi koin (Self Service)
+  dengan pembayaran tunai di meja kasir untuk layanan Drop Off maupun retail/tambahan.
+-->
 <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: var(--radius-md); padding: 10px 14px; font-size: 12px; color: #1e40af; margin-bottom: 16px; display: flex; align-items: center; gap: 8px;">
     <?= get_icon('info', 18, '#1e40af') ?>
     <span>Pembayaran koin khusus Self Service. Drop off / retail dibayar tunai.</span>
 </div>
 
-<!-- Daftar 4 transaksi terakhir shift ini dengan tautan ke transaksi.php dan detail ke showInvoiceDetail() -->
+<!--
+  Daftar 4 transaksi terakhir pada shift aktif dari $_SESSION['transactions'] (diurutkan terbaru di atas).
+  Tautan "Lihat Semua" mengarah ke kasir/transaksi.php, dan klik tiap baris mengirim objek JSON transaksi ke showInvoiceDetail().
+-->
 <div class="card">
     <div class="card-title">
         <span>Transaksi Terakhir</span>
@@ -177,10 +203,14 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     <?php endforeach; ?>
 </div>
 
-<!-- Tombol melayang tambah transaksi baru menuju transaksi-baru.php -->
+<!-- Tombol aksi melayang (FAB) untuk membuka form pencatatan transaksi baru di kasir/transaksi-baru.php -->
 <a href="transaksi-baru.php" class="fab-btn" title="Transaksi Baru">+</a>
 
-<!-- Modal presensi mulai shift: submit POST ke index.php atau keluar lewat ../logout.php jika terkunci -->
+<!--
+  Modal #modalMulaiShift: terbuka otomatis saat $need_checkin bernilai true (kasir belum presensi aktif).
+  Jika kasir diizinkan oleh roster ($shift_assignment['allowed']), form mengirim POST action=mulai_shift ke index.php -> db_start_shift();
+  jika tidak terjadwal, presensi dikunci dan kasir hanya bisa keluar lewat ../logout.php.
+-->
 <div class="sheet-overlay <?= $need_checkin ? 'active' : '' ?>" id="modalMulaiShift">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -230,7 +260,10 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     </div>
 </div>
 
-<!-- Modal rincian transaksi yang datanya diisi showInvoiceDetail() dan ditutup lewat closeModal() di assets/js/app.js -->
+<!--
+  Modal #modalTrxDetail: kerangka bottom-sheet untuk menampilkan rincian invoice yang diklik dari daftar transaksi.
+  Isinya dirender secara dinamis oleh fungsi JS showInvoiceDetail() dan ditutup lewat closeModal() di assets/js/app.js.
+-->
 <div class="sheet-overlay" id="modalTrxDetail">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -250,7 +283,10 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
     </div>
 </div>
 
-<!-- Modal scan QR kartu member (kamera atau input manual) terhubung ke assets/js/qr.js -->
+<!--
+  Modal #modalScanQr: pemindai kartu member via kamera (#cameraReader), tombol simulasi cepat, atau input kode manual.
+  Logika kamera (html5-qrcode), simulateQrScanSuccess(), dan applyScannedCode() dikelola oleh assets/js/qr.js lalu mengarahkan ke transaksi-baru.php?scan_member=.
+-->
 <div class="sheet-overlay" id="modalScanQr">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -291,7 +327,11 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
 </div>
 
 <script>
-// Isi rincian token/tunai pada modal #modalTrxDetail lalu tampilkan lewat openModal() di assets/js/app.js
+/*
+ * Fungsi showInvoiceDetail(trx): memformat rincian satu transaksi dan menampilkannya di modal #modalTrxDetail.
+ * Membedakan tampilan metode Token (Coin Cuci Rp7.000 & Coin Kering Rp10.000) vs Tunai/Transfer,
+ * lalu menyuntikkan HTML ke #detailContentBody dan memanggil openModal('modalTrxDetail') di assets/js/app.js.
+ */
 function showInvoiceDetail(trx) {
     document.getElementById('detailInvoiceId').textContent = trx.id;
     document.getElementById('detailCustomerName').textContent = trx.pelanggan;

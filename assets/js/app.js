@@ -1,6 +1,8 @@
-﻿// Skrip utama interaktivitas frontend untuk toast, modal, kalkulator transaksi, autocomplete, dan ekspor CSV
+﻿// Skrip utama interaktivitas UI frontend untuk notifikasi toast, modal bottom-sheet, kalkulator transaksi,
+// autocomplete pelanggan, dan ekspor CSV. Dimuat di semua halaman aplikasi lewat includes/footer.php.
 
-// Inisialisasi fitur UI saat DOM selesai dimuat (memanggil initCustomerPageQR() di qr.js jika tersedia)
+// Inisialisasi seluruh fitur interaktif saat DOM siap, termasuk memanggil initCustomerPageQR()
+// dari assets/js/qr.js jika halaman yang terbuka (pelanggan/index.php) ikut memuat modul QR.
 document.addEventListener('DOMContentLoaded', function () {
     initModals();
     initTransactionCalculator();
@@ -11,7 +13,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 });
 
-// Tampilkan notifikasi toast sementara di wadah #toastContainer dari includes/header.php
+// Tampilkan notifikasi toast melayang sementara ('success', 'error', atau 'dark') di wadah #toastContainer
+// yang disiapkan oleh includes/header.php. Dipanggil oleh initUrlToasts(), validasi form, qr.js, dan fungsi ekspor CSV.
 function showToast(message, type = 'success', duration = 3000) {
     let container = document.getElementById('toastContainer');
     if (!container) {
@@ -39,7 +42,9 @@ function showToast(message, type = 'success', duration = 3000) {
     }, duration);
 }
 
-// Baca parameter query URL setelah redirect PHP untuk memicu toast lalu bersihkan URL
+// Baca parameter query URL hasil redirect PHP (dari kasir/index.php, transaksi-baru.php, rekap.php, daftar.php,
+// dan logout.php) untuk memicu showToast() yang sesuai, lalu bersihkan query parameter lewat history.replaceState
+// supaya notifikasi tidak muncul berulang kali ketika halaman di-refresh.
 function initUrlToasts() {
     const params = new URLSearchParams(window.location.search);
     let shown = false;
@@ -91,35 +96,40 @@ function initUrlToasts() {
     }
 }
 
-// Buka modal bottom-sheet dan nyalakan kamera scanner di qr.js jika membuka modalScanQr
+// Buka modal bottom-sheet (.sheet-overlay) dengan menambah class 'active' dan mengunci scroll body.
+// Khusus #modalScanQr, fungsi ini juga otomatis menyalakan kamera scanner lewat startLiveCameraScanner() di assets/js/qr.js;
+// dipakai oleh berbagai halaman (kasir/index.php, pelanggan/index.php, includes/footer.php).
 function openModal(modalId) {
     const modal = document.getElementById(modalId);
     if (modal) {
         modal.classList.add('active');
         document.body.style.overflow = 'hidden';
 
-        // Otomatis nyalakan kamera scanner dari assets/js/qr.js saat modalScanQr dibuka
+        // Nyalakan kamera scanner dari assets/js/qr.js otomatis ketika modalScanQr dibuka.
         if (modalId === 'modalScanQr' && typeof startLiveCameraScanner === 'function') {
             startLiveCameraScanner();
         }
     }
 }
 
-// Tutup modal bottom-sheet dan hentikan kamera scanner di qr.js bila modalScanQr ditutup
+// Tutup modal bottom-sheet dengan menghapus class 'active' dan memulihkan scroll body.
+// Khusus #modalScanQr, fungsi ini menghentikan stream kamera lewat stopLiveCameraScanner() di assets/js/qr.js
+// agar kamera tidak tetap menyala setelah modal ditutup.
 function closeModal(modalId) {
     const modal = document.getElementById(modalId);
     if (modal) {
         modal.classList.remove('active');
         document.body.style.overflow = '';
 
-        // Hentikan kamera dari assets/js/qr.js ketika modalScanQr ditutup
+        // Hentikan kamera dari assets/js/qr.js ketika modalScanQr ditutup.
         if (modalId === 'modalScanQr' && typeof stopLiveCameraScanner === 'function') {
             stopLiveCameraScanner();
         }
     }
 }
 
-// Tutup modal otomatis saat pengguna mengklik area latar gelap di luar kartu
+// Pasang listener pada setiap .sheet-overlay agar modal otomatis tertutup lewat closeModal()
+// saat pengguna mengklik area latar gelap di luar kartu modal; dipanggil pada DOMContentLoaded.
 function initModals() {
     document.querySelectorAll('.sheet-overlay').forEach(overlay => {
         overlay.addEventListener('click', function (e) {
@@ -130,7 +140,8 @@ function initModals() {
     });
 }
 
-// Ubah tipe input kata sandi antara tersembunyi dan terlihat pada halaman login/daftar
+// Ubah tipe input kata sandi antara 'password' dan 'text' serta ganti teks tombol ('Lihat'/'Sembunyi').
+// Dipakai oleh halaman login dan pendaftaran (login-kasir.php, login-pemilik.php, pelanggan/login.php, pelanggan/daftar.php).
 function togglePassword(inputId, btnEl) {
     const input = document.getElementById(inputId);
     if (!input) return;
@@ -144,7 +155,9 @@ function togglePassword(inputId, btnEl) {
     }
 }
 
-// Hitung subtotal dan total biaya layanan tambahan (addon) di kasir/transaksi-baru.php
+// Hitung subtotal tiap item layanan tambahan (sabun, softener, kresek) dari window.__ADDON_SERVICES
+// dan jumlahkan menjadi total addon untuk ditampilkan di #addonTotalDisplay pada kasir/transaksi-baru.php.
+// Hasil kembaliannya dibaca oleh calculate() di initTransactionCalculator() untuk dijumlahkan ke total tagihan.
 function getAddonTotal() {
     let total = 0;
     const services = window.__ADDON_SERVICES || [];
@@ -164,7 +177,8 @@ function getAddonTotal() {
     return total;
 }
 
-// Tambah atau kurangi jumlah item addon lalu picu hitung ulang di transaksi-baru.php
+// Tambah atau kurangi jumlah item addon sebesar delta dari tombol '+'/'-' di kasir/transaksi-baru.php,
+// menjaga agar tidak kurang dari 0 lalu memicu event 'input' supaya calculate() langsung menghitung ulang.
 function changeAddon(id, delta) {
     const el = document.getElementById('addonInput' + id);
     if (!el) return;
@@ -174,7 +188,8 @@ function changeAddon(id, delta) {
     el.dispatchEvent(new Event('input'));
 }
 
-// Pastikan input manual jumlah addon tidak bernilai negatif atau bukan angka
+// Pastikan nilai yang diketik manual pada input addon di kasir/transaksi-baru.php selalu berupa
+// angka valid (>= 0) agar tidak menghasilkan NaN atau subtotal negatif saat dihitung getAddonTotal().
 function clampAddon(el) {
     let v = parseInt(el.value) || 0;
     if (v < 0) v = 0;
@@ -182,7 +197,8 @@ function clampAddon(el) {
     el.value = v;
 }
 
-// Jalankan kalkulator harga, putaran mesin, dan koin pada form #formTransaksiBaru di transaksi-baru.php
+// Kalkulator utama form #formTransaksiBaru di kasir/transaksi-baru.php: menghitung putaran mesin,
+// rincian koin cuci/kering, total tagihan (layanan utama + addon), serta memvalidasi data sebelum submit ke PHP.
 function initTransactionCalculator() {
     const form = document.getElementById('formTransaksiBaru');
     if (!form) return;
@@ -200,17 +216,18 @@ function initTransactionCalculator() {
     const statusBadgeEl = document.getElementById('statusBadgeDisplay');
     const kuantitasErrorEl = document.getElementById('kuantitasErrorAlert');
 
-    // Batas kapasitas satu putaran mesin dan tarif dasar koin cuci/kering
+    // Konstanta kapasitas maksimal 1 putaran mesin (7,5 kg) dan tarif dasar koin cuci/kering.
     const MAX_KG_PER_CYCLE = 7.5;
     const WASH_COIN_RATE = 7000;
     const DRY_COIN_RATE = 10000;
 
-    // Layanan berbasis blok 7,5 kg: 1 putaran menampung maksimal 7,5 kg
+    // Daftar layanan berbasis blok 7,5 kg per putaran (misalnya Cuci, Kering, Cuci Kering)
+    // dan layanan berbasis berat linear per kg tanpa pembulatan putaran (misalnya Lipat).
     const BLOCK_SERVICES = ['cuci', 'kering', 'cuci kering', 'cuci + kering', 'cuci kering drop off'];
-    // Layanan dihitung linear per kg (tanpa pembulatan putaran)
     const PER_KG_SERVICES = ['lipat'];
 
-    // Tentukan mode hitung layanan: linear per kg (per_kg), blok 7,5 kg (block), atau satuan (unit)
+    // Tentukan mode kalkulasi layanan ('per_kg' linear, 'block' kelipatan 7,5 kg, atau 'unit' satuan)
+    // serta cek apakah nama layanan memakai mesin cuci dan/atau pengering.
     function servicePricingMode(name, category) {
         const n = (name || '').toLowerCase().trim();
         if (PER_KG_SERVICES.includes(n)) return 'per_kg';
@@ -228,7 +245,9 @@ function initTransactionCalculator() {
         return n.includes('kering');
     }
 
-    // Hitung ulang total tagihan, putaran mesin, rincian koin, dan badge status saat input berubah
+    // Hitung ulang putaran mesin, subtotal koin, total tagihan (layanan + addon), dan status bayar setiap input berubah.
+    // Untuk kategori SELF_SERVICE, jumlah koin cuci/kering dikunci otomatis oleh sistem sesuai putaran;
+    // untuk kategori DROP_OFF atau ADDITIONAL, panel token disembunyikan dan transaksi memakai mode tunai.
     function calculate() {
         const option = serviceSelect.options[serviceSelect.selectedIndex];
         if (!option) return;
@@ -249,7 +268,7 @@ function initTransactionCalculator() {
 
         if (pricingMode === 'block') {
             kg = parseFloat(qtyInput.value) || 0;
-            // Setiap 7,5 kg butuh 1 putaran; kelebihan berat menambah putaran
+            // Setiap kelipatan 7,5 kg butuh 1 putaran mesin (dibulatkan ke atas dengan Math.ceil).
             cycles = kg > 0 ? Math.ceil(kg / MAX_KG_PER_CYCLE) : 0;
             if (qtyUnitLabel) qtyUnitLabel.textContent = 'kg';
             qtyInput.setAttribute('step', '0.5');
@@ -291,7 +310,7 @@ function initTransactionCalculator() {
 
         if (cyclesInput) cyclesInput.value = cycles;
 
-        // Tampilkan peringatan jika kuantitas atau berat masih nol
+        // Tampilkan pesan error jika berat/kuantitas masih <= 0 agar kasir sadar sebelum submit.
         if (kg <= 0) {
             if (kuantitasErrorEl) kuantitasErrorEl.style.display = 'block';
         } else {
@@ -308,7 +327,7 @@ function initTransactionCalculator() {
             totalBillEl.classList.add('num-pulse');
         }
 
-        // Tampilkan panel koin untuk Self Service atau alert tunai untuk Drop Off/Additional
+        // Pisahkan tampilan input token Self Service vs kotak info tunai Drop Off/Additional.
         if (category === 'SELF_SERVICE') {
             if (tokenSection) tokenSection.style.display = 'block';
             if (tunaiAlertBox) tunaiAlertBox.style.display = 'none';
@@ -319,7 +338,7 @@ function initTransactionCalculator() {
             let qtyWash = 0;
             let qtyDry = 0;
 
-            // Koin selalu ditentukan sistem: 1 putaran = 1 koin cuci + 1 koin kering
+            // Jumlah koin ditentukan sistem berdasarkan putaran: 1 putaran cuci = 1 koin cuci, 1 putaran kering = 1 koin kering.
             qtyWash = hasWash ? cycles : 0;
             qtyDry = hasDry ? cycles : 0;
 
@@ -343,7 +362,7 @@ function initTransactionCalculator() {
 
             if (weightBased) {
                 if (hasWash && hasDry) {
-                    // Paket cuci + kering: sisa harga paket jadi porsi kering
+                    // Pada paket cuci + kering, tarif cuci Rp 7.000 dan sisa harga paket masuk ke porsi kering.
                     washRate = WASH_COIN_RATE;
                     dryRate = Math.max(0, rate - WASH_COIN_RATE);
                     valWash = washRate * qtyWash;
@@ -390,7 +409,7 @@ function initTransactionCalculator() {
                 }
             }
         } else {
-            // Layanan Drop Off atau Additional memakai tunai tanpa koin mesin
+            // Layanan Drop Off atau Additional dibayar tunai tanpa memerlukan koin mesin.
             if (tokenSection) tokenSection.style.display = 'none';
             if (tunaiAlertBox) tunaiAlertBox.style.display = 'block';
 
@@ -406,7 +425,8 @@ function initTransactionCalculator() {
         }
     }
 
-    // Pasang listener input/select dan validasi nama, WA, serta kuantitas sebelum submit form
+    // Pasang listener perubahan pada dropdown #serviceSelect, input kuantitas, dan input addon agar hitungan
+    // serta chip layanan cepat selalu sinkron; saat form disubmit ke PHP, blokir jika nama/WA/kuantitas kosong.
     serviceSelect.addEventListener('change', () => {
         calculate();
         syncActiveServiceChipFromSelect();
@@ -434,7 +454,9 @@ function initTransactionCalculator() {
     });
 }
 
-// Isi otomatis nama dan WA pelanggan di transaksi-baru.php lewat KinoAPI.searchMember() di api.js
+// Autocomplete pencarian pelanggan pada form kasir/transaksi-baru.php saat kasir mengetik di #inputPelangganNama.
+// Memanggil window.KinoAPI.searchMember() dari assets/js/api.js, menampilkan daftar saran di #customerSuggestBox,
+// dan langsung mengisi nama, #inputPelangganWA, serta #memberSelectedBadge ketika salah satu item diklik.
 function initCustomerAutocomplete() {
     const input = document.getElementById('inputPelangganNama');
     const waInput = document.getElementById('inputPelangganWA');
@@ -488,7 +510,9 @@ function initCustomerAutocomplete() {
     });
 }
 
-// Pilih layanan pada dropdown #serviceSelect saat chip layanan cepat diklik
+// Pilih opsi pada dropdown #serviceSelect ketika tombol chip layanan cepat diklik di kasir/transaksi-baru.php.
+// Mencocokkan nama persis lebih dulu lalu fallback substring (mencegah 'cuci' salah memilih 'cuci kering'),
+// menandai chip aktif, dan memicu event 'change' agar calculate() di initTransactionCalculator() langsung berjalan.
 function selectServiceByCategory(categoryKeyword, btnEl) {
     const select = document.getElementById('serviceSelect');
     if (!select) return;
@@ -496,7 +520,7 @@ function selectServiceByCategory(categoryKeyword, btnEl) {
     const cat = categoryKeyword.toLowerCase().trim();
     let targetIndex = -1;
 
-    // Prioritas 1: Pencocokan nama layanan persis (sebelum tanda 'â€”')
+    // Prioritas 1: Pencocokan nama layanan persis (bagian teks sebelum tanda pemisah em-dash).
     for (let i = 0; i < select.options.length; i++) {
         const optText = select.options[i].text.toLowerCase();
         const optName = optText.split('â€”')[0].trim();
@@ -506,7 +530,7 @@ function selectServiceByCategory(categoryKeyword, btnEl) {
         }
     }
 
-    // Prioritas 2: Substring matching dengan proteksi agar 'cuci' tidak salah pilih 'cuci kering'
+    // Prioritas 2: Pencocokan substring dengan proteksi agar kata 'cuci'/'kering' tidak tertukar dengan paket gabungan.
     if (targetIndex === -1) {
         for (let i = 0; i < select.options.length; i++) {
             const optText = select.options[i].text.toLowerCase();
@@ -523,14 +547,14 @@ function selectServiceByCategory(categoryKeyword, btnEl) {
         select.selectedIndex = targetIndex;
     }
 
-    // Pindahkan style aktif (warna biru) ke tombol yang ditekan
+    // Pindahkan class 'active' ke chip yang dipilih lalu picu event 'change' supaya kalkulator tersinkron.
     updateActiveServiceChip(btnEl || cat);
 
-    // Memicu event change agar kalkulator dan tampilan total sinkron seketika
     select.dispatchEvent(new Event('change'));
 }
 
-// Tandai tombol chip layanan yang sedang aktif berdasarkan elemen atau kata kunci
+// Pindahkan penanda visual 'active' ke tombol chip layanan yang sesuai elemen target atau kata kunci kategori.
+// Dipanggil oleh selectServiceByCategory() di kasir/transaksi-baru.php.
 function updateActiveServiceChip(target) {
     const chipContainer = document.getElementById('quickServiceChips');
     const chips = chipContainer ? chipContainer.querySelectorAll('.chip') : document.querySelectorAll('.filter-scroll .chip');
@@ -553,7 +577,8 @@ function updateActiveServiceChip(target) {
     }
 }
 
-// Sinkronkan tombol chip aktif mengikuti pilihan dropdown #serviceSelect
+// Sinkronkan penanda 'active' pada tombol chip cepat (#quickServiceChips) saat kasir mengubah dropdown #serviceSelect.
+// Dipanggil pada inisialisasi dan setiap event 'change' #serviceSelect di kasir/transaksi-baru.php.
 function syncActiveServiceChipFromSelect() {
     const select = document.getElementById('serviceSelect');
     const chipContainer = document.getElementById('quickServiceChips');
@@ -598,7 +623,8 @@ function syncActiveServiceChipFromSelect() {
     }
 }
 
-// Tambah atau kurangi nilai input kuantitas/berat sesuai langkah (step) layanan
+// Tambah atau kurangi nilai input kuantitas/berat (#qtyInput) di kasir/transaksi-baru.php sesuai langkah 'step'
+// (0,5 kg untuk layanan berat atau 1 unit untuk layanan satuan), lalu picu event 'input' untuk hitung ulang.
 function changeQty(delta) {
     const input = document.getElementById('qtyInput');
     if (!input) return;
@@ -610,12 +636,13 @@ function changeQty(delta) {
     input.dispatchEvent(new Event('input'));
 }
 
-// Fitur pembuat dan pemindai QR dipisahkan ke file assets/js/qr.js
+// Catatan arsitektur: fungsi pembuat dan pemindai QR code dipisahkan ke modul khusus assets/js/qr.js.
 
-// Unduh array data sebagai file CSV (pemisah titik koma) untuk admin/laporan.php & presensi.php
+// Utilitas konversi array 2D menjadi file CSV ber-encoding UTF-8 BOM dengan pemisah titik koma (';')
+// agar kolom otomatis rapi saat dibuka di Microsoft Excel region Indonesia, lalu memicu unduhan di browser.
+// Dipanggil oleh exportLaporanTransactionsCSV() dan exportPresensiCSV() untuk halaman admin.
 function downloadCSV(filename, rows) {
-    // Excel locale Indonesia memakai titik koma sebagai pemisah kolom.
-    // BOM UTF-8 ditambahkan supaya karakter non-ASCII tidak rusak.
+    // Excel locale Indonesia memakai titik koma sebagai pemisah kolom dan BOM UTF-8 mencegah karakter rusak.
     const DELIMITER = ';';
 
     const escapeCell = function (value) {
@@ -649,7 +676,8 @@ function downloadCSV(filename, rows) {
     }
 }
 
-// Ekspor daftar transaksi dari admin/laporan.php (atau sesi header.php) ke file CSV
+// Ekspor daftar transaksi periode aktif di admin/laporan.php (window.__CURRENT_LAPORAN_TXS atau cadangan
+// window.__LIVE_TRANSACTIONS dari includes/header.php) ke file CSV lewat downloadCSV() dan tampilkan showToast().
 function exportLaporanTransactionsCSV() {
     const txs = window.__CURRENT_LAPORAN_TXS || window.__LIVE_TRANSACTIONS || [];
     const periode = window.__CURRENT_LAPORAN_PERIODE || 'Hari Ini';
@@ -689,7 +717,8 @@ function exportLaporanTransactionsCSV() {
 }
 
 
-// Ekspor log presensi kasir dari window.__LIVE_PRESENSI (header.php) di admin/presensi.php ke CSV
+// Ekspor log jam masuk dan jam keluar kasir dari window.__LIVE_PRESENSI (disuntikkan includes/header.php)
+// pada halaman admin/presensi.php ke file CSV melalui downloadCSV(), lalu tampilkan status lewat showToast().
 function exportPresensiCSV() {
     const logs = window.__LIVE_PRESENSI || [];
 

@@ -1,5 +1,7 @@
 <?php
-// Muat helper ikon dari includes/icons.php dan baca konfigurasi tab aktif dari halaman pemanggil
+// File penutup layout bersama yang dipanggil di akhir setiap halaman kasir, pemilik, dan pelanggan.
+// Memuat includes/icons.php untuk ikon SVG tab navigasi bawah serta membaca variabel
+// $app_role, $active_tab, dan $show_bottom_nav yang disetel oleh halaman pemanggil.
 require_once __DIR__ . '/icons.php';
 
 $app_role = $app_role ?? 'kasir';
@@ -9,10 +11,12 @@ $show_bottom_nav = $show_bottom_nav ?? true;
     </main>
 
     <?php if ($show_bottom_nav): ?>
-        <!-- Navigasi bawah dinamis sesuai role (kasir/, admin/, atau pelanggan/) -->
+        <!-- Bar navigasi bawah yang menyesuaikan menu dan tautan berdasarkan $app_role
+             (kasir/, admin/, atau pelanggan/) serta menyorot tab sesuai $active_tab. -->
         <nav class="bottom-nav">
             <?php if ($app_role === 'kasir'): ?>
-                <!-- Menu navigasi kasir mengarah ke halaman di folder kasir/ dan modal keluar -->
+                <!-- Menu navigasi kasir: mengarahkan ke halaman operasional di folder kasir/
+                     serta tombol Keluar yang membuka modalLogoutConfirm via assets/js/app.js. -->
                 <a href="index.php" class="nav-tab <?= $active_tab === 'home' ? 'active' : '' ?>">
                     <span class="tab-icon"><?= get_icon('home', 20) ?></span>
                     <span>Home</span>
@@ -35,7 +39,8 @@ $show_bottom_nav = $show_bottom_nav ?? true;
                 </a>
 
             <?php elseif ($app_role === 'pemilik'): ?>
-                <!-- Menu navigasi pemilik mengarah ke halaman manajemen di folder admin/ -->
+                <!-- Menu navigasi pemilik: menghubungkan halaman dashboard, laporan, master data,
+                     kelola akun pengguna, dan log presensi di dalam folder admin/. -->
                 <a href="index.php" class="nav-tab <?= $active_tab === 'home' ? 'active' : '' ?>">
                     <span class="tab-icon"><?= get_icon('home', 20) ?></span>
                     <span>Home</span>
@@ -58,7 +63,8 @@ $show_bottom_nav = $show_bottom_nav ?? true;
                 </a>
 
             <?php elseif ($app_role === 'pelanggan'): ?>
-                <!-- Menu navigasi pelanggan: riwayat di pelanggan/, modal QR di qr.js, dan modal keluar -->
+                <!-- Menu navigasi pelanggan: tab Riwayat ke pelanggan/index.php, tab Kartu QR memicu
+                     handleOpenCustomerQR() di assets/js/qr.js, dan tab Keluar membuka modal konfirmasi. -->
                 <a href="index.php" class="nav-tab <?= $active_tab === 'riwayat' ? 'active' : '' ?>">
                     <span class="tab-icon"><?= get_icon('home', 20) ?></span>
                     <span>Riwayat</span>
@@ -75,7 +81,9 @@ $show_bottom_nav = $show_bottom_nav ?? true;
         </nav>
     <?php endif; ?>
 
-    <!-- Modal konfirmasi keluar: dikontrol assets/js/app.js dan mengarah ke logout.php -->
+    <!-- Modal bottom-sheet konfirmasi sebelum keluar dari akun agar tidak salah tekan.
+         Dibuka/ditutup oleh openModal() & closeModal() di assets/js/app.js, lalu tombol
+         konfirmasi mengarahkan browser ke logout.php untuk mengakhiri sesi login. -->
     <div class="sheet-overlay" id="modalLogoutConfirm">
         <div class="sheet-card">
             <div class="sheet-handle"></div>
@@ -96,7 +104,9 @@ $show_bottom_nav = $show_bottom_nav ?? true;
 </div><!-- Penutup kontainer utama .app-screen -->
 
 <?php
-// Muat library QR hanya di halaman yang butuh agar halaman lain lebih ringan
+// Pemuatan bersyarat library QR (qrcode.min.js untuk buat QR, html5-qrcode.min.js untuk scan kamera):
+// hanya dimuat di halaman ber-QR (/pelanggan/index.php, /kasir/pelanggan.php, /kasir/index.php,
+// /kasir/transaksi-baru.php) atau jika halaman menyetel flag $need_qr_gen / $need_qr_scanner.
 $_current_script = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
 $_load_qr_gen = !empty($need_qr_gen)
     || str_ends_with($_current_script, '/pelanggan/index.php')
@@ -111,7 +121,8 @@ $_load_qr_scan = !empty($need_qr_scanner)
 <?php if ($_load_qr_scan): ?>
 <script src="../assets/js/vendor/html5-qrcode.min.js"></script>
 <?php endif; ?>
-<!-- Muat skrip klien API, generator/scanner QR bila dibutuhkan, dan logika utama app.js -->
+<!-- Muat klien API (assets/js/api.js), modul QR (assets/js/qr.js) hanya jika halaman
+     memakai pembuat/pemindai QR, dan skrip interaktivitas utama (assets/js/app.js). -->
 <script src="../assets/js/api.js"></script>
 <?php if ($_load_qr_gen || $_load_qr_scan): ?>
 <script src="../assets/js/qr.js"></script>

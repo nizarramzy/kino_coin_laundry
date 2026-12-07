@@ -1,11 +1,15 @@
 <?php
-// Mulai sesi PHP dan muat helper api_call() dari ../includes/data.php
+// Halaman pendaftaran akun baru (registrasi) khusus pelanggan Kino Coin Laundry.
+// Memulai sesi PHP jika belum aktif dan memuat helper API (api_call, api_ok, api_error_message) dari ../includes/data.php.
+// Alur sukses akan membuat/memperbarui akun di tabel pelanggan lalu mengarahkan ke pelanggan/index.php?toast=registered.
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/../includes/data.php';
 
-// Validasi data pendaftaran dan simpan sesi pelanggan jika registrasi POST berhasil, lalu redirect ke pelanggan/index.php
+// Menangani form pendaftaran pelanggan (method POST) dengan validasi kolom wajib, format angka WA, panjang 10-15 digit, dan kecocokan password.
+// Jika lolos validasi, mengirim payload ke api_call('auth', 'register', 'POST') -> AuthController.php -> tabel pelanggan.
+// Jika registrasi sukses, sesi pelanggan (customer_id, user_id, username, role, csrf) disimpan lalu redirect ke index.php?toast=registered.
 $reg_error = '';
 $wa_invalid = false;
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -25,8 +29,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     } elseif ($pass !== $confirm) {
         $reg_error = 'Konfirmasi password tidak cocok. Silakan ulangi.';
     } else {
-        // Daftar lewat backend: sekaligus set password untuk pelanggan lama
-        // yang sebelumnya didaftarkan kasir tanpa password.
+        // Kirim permintaan registrasi ke AuthController.php ('auth/register') untuk membuat record baru di tabel pelanggan.
+        // Sekaligus bisa menyetel password bagi pelanggan lama yang sebelumnya didaftarkan kasir tanpa password (nama & no_hp cocok).
         $response = api_call('auth', 'register', 'POST', [], [
             'nama_pelanggan' => $nama,
             'no_hp' => $wa,
@@ -61,7 +65,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
 <div class="login-page-wrapper">
     <div class="login-card-box">
-        <!-- Header halaman pendaftaran akun baru pelanggan -->
+        <!-- Header halaman pendaftaran pelanggan bertema gradien daftar (.theme-daftar di ../assets/css/auth.css).
+             Menampilkan logo dan identitas Portal Pelanggan sebelum kartu formulir registrasi. -->
         <div class="login-header-top theme-daftar">
             <img src="../assets/img/logo-kino-white.png" alt="Kino Coin Laundry"
                  style="width: 150px; max-width: 62%; height: auto; display: block; margin: 0 auto 10px auto; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.22));">
@@ -73,14 +78,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             <h2 style="font-size: 19px; font-weight: 900; color: var(--text-main); margin-bottom: 4px;">Daftar Akun Baru</h2>
             <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 18px;">Isi data diri untuk membuat akun pelanggan</p>
 
-            <!-- Tampilkan pesan error jika validasi input atau pendaftaran ke AuthController gagal -->
+            <!-- Kotak notifikasi error yang tampil jika validasi input gagal (WA tidak valid, password tidak cocok) atau ditolak AuthController.php.
+                 Mengambil isi teks dari $reg_error yang disetel oleh handler POST di atas. -->
             <?php if (!empty($reg_error)): ?>
                 <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:14px; line-height: 1.5;">
                     <?= htmlspecialchars($reg_error) ?>
                 </div>
             <?php endif; ?>
 
-            <!-- Form pendaftaran pelanggan baru: kirim POST ke pelanggan/daftar.php dan toggle password via assets/js/app.js -->
+            <!-- Form pendaftaran pelanggan baru: mengirim nama, WA, password, dan konfirmasi password via POST ke pelanggan/daftar.php.
+                 Kolom WA memanggil validateCustRegWa(this), sedangkan kedua tombol "Lihat" memanggil togglePassword() di ../assets/js/app.js. -->
             <form action="daftar.php" method="POST">
                 <div class="form-group">
                     <label class="form-label">Nama Lengkap</label>
@@ -120,7 +127,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 </button>
             </form>
 
-            <!-- Tautan login ke pelanggan/login.php dan kembali ke ../index.php -->
+            <!-- Tautan bagi pelanggan yang sudah memiliki akun untuk pindah ke halaman login (pelanggan/login.php),
+                 serta tautan kembali ke beranda utama (../index.php). -->
             <div style="margin-top: 18px; text-align: center; font-size: 13px;">
                 <a href="login.php" style="color: #ea580c; text-decoration: none; font-weight: 700;">
                     Sudah punya akun? Masuk di sini
@@ -136,10 +144,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     </div>
 </div>
 
-<!-- Muat ../assets/js/app.js dan validasi angka WhatsApp secara langsung -->
+<!-- Memuat ../assets/js/app.js untuk fitur togglePassword() pada kolom password dan konfirmasi password.
+     Skrip inline di bawahnya memeriksa karakter input nomor WhatsApp secara langsung saat pengguna mengetik. -->
 <script src="../assets/js/app.js"></script>
 <script>
-// Tampilkan peringatan jika input nomor WhatsApp mengandung karakter selain angka
+// Memeriksa nilai input nomor WhatsApp (#custRegWa) setiap kali ada perubahan ketikan (event oninput).
+// Menampilkan elemen peringatan #custRegWaWarning jika terdapat karakter non-angka (/[^0-9]/) agar pengguna segera memperbaikinya.
 function validateCustRegWa(input) {
     const hasNonDigits = /[^0-9]/.test(input.value);
     document.getElementById('custRegWaWarning').style.display = hasNonDigits ? 'block' : 'none';

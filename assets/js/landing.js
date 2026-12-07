@@ -1,4 +1,5 @@
-﻿// Skrip halaman beranda (index.php) untuk jam real-time, status shift, dan efek kursor
+﻿// Skrip interaktif halaman beranda publik (index.php) untuk jam real-time, status shift, dan efek kursor.
+// Dibungkus IIFE agar variabel lokal tidak mencemari scope global dan langsung berhenti jika #lpRoot tidak ada.
 (function () {
     var root = document.getElementById('lpRoot');
     if (!root) return;
@@ -7,14 +8,15 @@
     var dateEl = document.getElementById('lpDate');
     var shiftEl = document.getElementById('lpShift');
 
-    // Tentukan label shift aktif di beranda berdasarkan jam perangkat pengguna
+    // Petakan jam lokal (0-23) menjadi label shift operasional yang ditampilkan pada badge status di index.php.
     function shiftFor(hour) {
         if (hour >= 6 && hour < 12) return 'Shift Pagi';
         if (hour >= 12 && hour < 18) return 'Shift Siang';
         if (hour >= 18) return 'Shift Malam';
         return 'Shift Midnight';
     }
-    // Perbarui jam, tanggal lokal, dan teks shift pada elemen #lpClock, #lpDate, dan #lpShift di index.php
+    // Perbarui tampilan jam digital (#lpClock), tanggal format Indonesia (#lpDate), dan label shift berjalan (#lpShift).
+    // Dipanggil langsung saat halaman terbuka lalu diulang setiap 15 detik oleh setInterval() di index.php.
     function tick() {
         if (!clock) return;
         var now = new Date();
@@ -33,7 +35,8 @@
     var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var fine = window.matchMedia('(pointer: fine)').matches;
 
-    // Aktifkan efek sorot cahaya mengikuti kursor di latar #lpRoot pada index.php
+    // Perbarui variabel CSS --mx dan --my pada #lpRoot mengikuti posisi kursor untuk efek sorot latar di index.php.
+    // Hanya diaktifkan pada perangkat pointer presisi (mouse) dan pengguna tanpa preferensi reduce-motion.
     if (fine && !reduce) {
         root.addEventListener('mousemove', function (e) {
             var r = root.getBoundingClientRect();
@@ -42,7 +45,8 @@
         });
     }
 
-    // Aktifkan efek miring 3D pada kartu #lpCard di index.php saat kursor bergerak di atasnya
+    // Hitung sudut rotasi 3D (rotateX/rotateY) kartu #lpCard mengikuti gerakan kursor di atas pembungkusnya,
+    // lalu kembalikan posisi kartu ke datar (0deg) saat kursor meninggalkan area kartu di index.php.
     var card = document.getElementById('lpCard');
     if (card && fine && !reduce) {
         var wrap = card.parentElement;

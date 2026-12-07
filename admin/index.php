@@ -1,12 +1,16 @@
 <?php
-// Set konfigurasi tab dashboard pemilik lalu muat header.php (auth guard + sync_live_database())
+// Halaman utama Dashboard Pemilik untuk memantau performa omset harian dan rekap shift kasir.
+// Mengatur konfigurasi tab aktif sebelum memuat includes/header.php, yang otomatis menjalankan
+// check_auth_guard('pemilik') serta sync_live_database() untuk menyegarkan data sesi dari backend.
 $page_title = 'Dashboard Pemilik - Kino Coin Laundry';
 $app_role = 'pemilik';
 $active_tab = 'home';
 
 require_once __DIR__ . '/../includes/header.php';
 
-// Hitung omset, jumlah koin, dan perbandingan kemarin dari $_SESSION['transactions'] hasil sync_live_database()
+// Menghitung total omset hari ini, jumlah pemakaian koin cuci/kering, dan persentase selisih
+// dibanding omset kemarin. Data diambil dari $_SESSION['transactions'] yang disinkronkan oleh
+// sync_live_database() melalui TransaksiController.php, lalu disiapkan label warna naik/turunnya.
 $current_tx_list = $_SESSION['transactions'] ?? [];
 $today = date('Y-m-d');
 $yesterday = date('Y-m-d', strtotime('-1 day'));
@@ -39,7 +43,9 @@ if ($omset_kemarin > 0) {
 }
 ?>
 
-<!-- Ringkasan metrik bisnis hari ini hasil perhitungan $_SESSION['transactions'] -->
+<!-- Kartu ringkasan metrik bisnis hari ini: menampilkan Omset Hari Ini, Coin Cuci, dan Coin Kering.
+     Angka didapat dari perhitungan $_SESSION['transactions'] di atas dan diformat memakai helper
+     format_rupiah() dari includes/data.php agar nominal mudah dibaca pemilik. -->
 <div class="card" style="padding: 16px; margin-bottom: 14px;">
     <div class="card-title" style="margin-bottom: 10px;">
         <span>Monitoring Bisnis</span>
@@ -64,7 +70,9 @@ if ($omset_kemarin > 0) {
     </div>
 </div>
 
-<!-- Daftar rekapitulasi shift terbaru dari $_SESSION['shifts_recap'] dengan tautan ke laporan.php -->
+<!-- Daftar rekapitulasi shift terbaru yang dibalik urutannya agar shift terakhir tampil paling atas.
+     Data bersumber dari $_SESSION['shifts_recap'] (diisi sync_live_database() dari DashboardRekapController.php),
+     dengan tautan cepat menuju admin/laporan.php untuk analisis grafik dan rincian transaksi. -->
 <div class="card">
     <div class="card-title">
         <span>Rekapitulasi Shift</span>
@@ -92,5 +100,6 @@ if ($omset_kemarin > 0) {
     <?php endforeach; ?>
 </div>
 
-<!-- Muat footer.php untuk navigasi bawah pemilik, modal logout, dan assets/js/app.js -->
+<!-- Memuat includes/footer.php untuk menutup area konten utama, menampilkan navigasi bawah
+     khusus pemilik, menyertakan modal konfirmasi logout, dan memuat skrip global assets/js/app.js. -->
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

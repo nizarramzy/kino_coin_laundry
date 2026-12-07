@@ -1,5 +1,10 @@
 <?php
-// Set metadata halaman, muat layout dari includes/header.php, lalu saring transaksi shift sesuai parameter ?filter=
+/*
+ * Halaman Daftar Transaksi Shift Aktif (kasir/transaksi.php).
+ * Menampilkan semua transaksi yang tercatat pada shift berjalan beserta filter kategori dan modal rincian invoice.
+ * Memuat includes/header.php (yang menjalankan check_auth_guard('kasir') & sync_live_database() dari includes/data.php),
+ * lalu menyaring $_SESSION['transactions'] (sumber: TransaksiController.php -> tabel transaksi & detail_transaksi) sesuai parameter GET ?filter=.
+ */
 $page_title = 'Daftar Transaksi - Kino Coin Laundry';
 $app_role = 'kasir';
 $active_tab = 'transaksi';
@@ -16,6 +21,10 @@ if ($filter === 'Self Service') {
 }
 ?>
 
+<!--
+  Header daftar transaksi beserta tombol "+ Baru" menuju kasir/transaksi-baru.php,
+  diikuti banner pengingat jika db_active_shift() (ShiftOperasionalController.php -> tabel shift_operasional) menunjukkan kasir belum presensi aktif.
+-->
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
     <div>
         <h2 style="font-size: 16px; font-weight: 800;">Transaksi Shift Ini</h2>
@@ -26,21 +35,26 @@ if ($filter === 'Self Service') {
     </a>
 </div>
 
-<!-- Banner pengingat jika kasir belum presensi aktif menurut db_active_shift() di includes/data.php -->
 <?php if (db_active_shift($_SESSION['username'] ?? '') === null): ?>
 <div style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:10px 12px; border-radius:10px; font-size:11px; font-weight:600; margin-bottom:12px;">
     Belum presensi. Halaman ini hanya menampilkan transaksi shift yang sedang aktif — mulai shift di Beranda untuk mencatat transaksi baru.
 </div>
 <?php endif; ?>
 
-<!-- Filter kategori transaksi lewat tautan GET ke transaksi.php?filter=... -->
+<!--
+  Tab filter kategori transaksi: mengirim parameter GET ?filter= ke transaksi.php
+  untuk menyaring daftar antara Semua, Self Service (SELF_SERVICE), atau Drop Off/lainnya.
+-->
 <div class="filter-scroll">
     <a href="transaksi.php?filter=Semua" class="chip <?= $filter === 'Semua' ? 'active' : '' ?>">Semua</a>
     <a href="transaksi.php?filter=Self+Service" class="chip <?= $filter === 'Self Service' ? 'active' : '' ?>">Self Service</a>
     <a href="transaksi.php?filter=Drop+Off" class="chip <?= $filter === 'Drop Off' ? 'active' : '' ?>">Drop Off</a>
 </div>
 
-<!-- Daftar kartu transaksi shift aktif dari $_SESSION['transactions'] dengan klik ke showInvoiceDetail() -->
+<!--
+  Daftar kartu transaksi hasil filter dari $_SESSION['transactions'] (diurutkan terbaru di atas dengan array_reverse()).
+  Menampilkan ringkasan layanan, total bayar, serta koin/metode; klik baris memanggil showInvoiceDetail() untuk membuka detail invoice.
+-->
 <?php if (empty($tx_list)): ?>
     <div class="card" style="text-align: center; padding: 30px; color: var(--text-muted); font-size: 13px;">
         Tidak ada transaksi pada kategori ini.
@@ -76,10 +90,13 @@ if ($filter === 'Self Service') {
     <?php endforeach; ?>
 <?php endif; ?>
 
-<!-- Tombol melayang tambah transaksi baru menuju transaksi-baru.php -->
+<!-- Tombol aksi melayang (FAB) untuk membuka form pencatatan transaksi baru di kasir/transaksi-baru.php -->
 <a href="transaksi-baru.php" class="fab-btn" title="Transaksi Baru">+</a>
 
-<!-- Modal detail transaksi yang diisi oleh showInvoiceDetail() dan ditutup lewat closeModal() di assets/js/app.js -->
+<!--
+  Modal #modalTrxDetail: kerangka bottom-sheet untuk menampilkan rincian invoice transaksi yang dipilih.
+  Konten #detailContentBody diisi oleh fungsi JS showInvoiceDetail() dan modal ditutup lewat closeModal() di assets/js/app.js.
+-->
 <div class="sheet-overlay" id="modalTrxDetail">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -98,7 +115,11 @@ if ($filter === 'Self Service') {
 </div>
 
 <script>
-// Isi rincian layanan dan pembayaran token/tunai lalu buka modal #modalTrxDetail via openModal() di assets/js/app.js
+/*
+ * Fungsi showInvoiceDetail(trx): membangun tampilan rincian satu transaksi dan memasukkannya ke #detailContentBody.
+ * Membedakan rincian metode Token (Coin Cuci Rp7.000 & Coin Kering Rp10.000) vs Tunai/Transfer,
+ * lalu membuka modal #modalTrxDetail menggunakan openModal() di assets/js/app.js.
+ */
 function showInvoiceDetail(trx) {
     document.getElementById('detailInvoiceId').textContent = trx.id;
     document.getElementById('detailCustomerName').textContent = trx.pelanggan;

@@ -1,11 +1,13 @@
 <?php
-// Aktifkan output buffering agar redirect header di check_auth_guard() tidak error
+// Pusat helper data, sesi, otorisasi halaman, dan sinkronisasi backend untuk seluruh aplikasi PHP.
+// Output buffering diaktifkan sejak awal agar redirect header() di check_auth_guard() tidak gagal
+// walau ada output sebelumnya, dan zona waktu dikunci ke WIB (Asia/Jakarta) supaya jam shift akurat.
 if (ob_get_level() === 0) ob_start();
 
-// Setel zona waktu WIB agar pencatatan tanggal transaksi dan shift tidak memakai UTC
 date_default_timezone_set('Asia/Jakarta');
 
-// Kembalikan teks sapaan waktu lokal (pagi/siang/sore/malam) untuk header di includes/header.php
+// Kembalikan sapaan waktu lokal (Selamat pagi/siang/sore/malam) berdasarkan jam WIB saat ini.
+// Dipakai oleh includes/header.php untuk menyapa kasir, pemilik, maupun pelanggan di bagian atas layar.
 function salam_waktu(?int $timestamp = null): string
 {
     $hour = (int) date('G', $timestamp ?? time());
@@ -23,7 +25,8 @@ function salam_waktu(?int $timestamp = null): string
     return 'Selamat malam';
 }
 
-// Mulai sesi PHP dan muat koneksi database.php serta klien API di includes/api_client.php
+// Pastikan sesi PHP aktif lalu muat koneksi database (backend/config/database.php)
+// serta klien API in-process (includes/api_client.php) sebagai jembatan ke backend/controllers/.
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
@@ -31,7 +34,8 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/../backend/config/database.php';
 require_once __DIR__ . '/api_client.php';
 
-// Setel zona waktu PostgreSQL ke WIB agar query shift di backend tidak meleset 7 jam
+// Setel zona waktu koneksi PostgreSQL ke 'Asia/Jakarta' sekali per request (pakai static $applied)
+// agar query pencatatan shift dan transaksi di backend konsisten memakai WIB, bukan UTC.
 function db_apply_timezone(): void
 {
     static $applied = false;
@@ -43,12 +47,14 @@ function db_apply_timezone(): void
     $applied = true;
 }
 
-// Buat token CSRF acak di sesi untuk disisipkan ke header.php dan dikirim oleh api.js
+// Buat token CSRF acak 32-byte sekali per sesi untuk melindungi form dan request API dari pemalsuan.
+// Token ini disuntikkan ke window.__CSRF_TOKEN di includes/header.php dan dikirim oleh assets/js/api.js serta api_call().
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(32));
 }
 
-// Ambil semua halaman data dari backend/controllers lewat api_call() di api_client.php
+// Helper paginasi yang memanggil api_call() berulang kali (page=1, 2, dst.) hingga semua data terkumpul
+// atau batas $maxPages tercapai. Digunakan oleh sync_live_database() agar tidak perlu menulis loop paginasi berulang.
 function api_collect_all(string $module, string $action, array $query = [], int $maxPages = 20): array
 {
     $collected = [];
@@ -79,7 +85,9 @@ function api_collect_all(string $module, string $action, array $query = [], int 
     return $collected;
 }
 
-// Tarik data layanan, staf, pelanggan, shift, transaksi, dan rekap dari controller ke $_SESSION
+// Sinkronisasi utama database ke $_SESSION: menarik layanan, staf, pelanggan, jadwal shift, transaksi, dan rekap
+// dari controller backend lewat api_call() sekali per request ($alreadySynced) agar semua halaman punya data segar.
+// Dipanggil oleh includes/header.php dan check_auth_guard(), lalu hasilnya ikut disuntikkan ke JS lewat window.__LIVE_*.
 function sync_live_database(): bool
 {
     static $alreadySynced = false;
@@ -93,13 +101,15 @@ function sync_live_database(): bool
         $isKasir = strtolower((string) ($_SESSION['role'] ?? '')) === 'kasir';
         $isCustomer = !empty($_SESSION['customer_id']);
 
-        // Tutup shift yang tertinggal dari hari sebelumnya lewat ShiftOperasionalController.php
+        // Tutup otomatis shift kasir dari hari sebelumnya yang lupa ditutup lewat ShiftOperasionalController.php
+        // agar kasir tetap bisa membuka shift baru hari ini tanpa terblokir oleh shift lama.
         if (($isOwner || $isKasir) && empty($GLOBALS['kino_sweep_done'])) {
             $GLOBALS['kino_sweep_done'] = true;
             api_call('shift-operasional', 'sweep', 'POST', [], []);
         }
 
-        // Ambil katalog layanan dari LayananController.php dan petakan kategorinya untuk form transaksi
+        // Ambil katalog layanan dari LayananController.php, buang nama duplikat, lalu petakan ke kategori
+        // SELF_SERVICE, DROP_OFF, atau ADDITIONAL untuk mengisi $_SESSION['services'] (dipakai di kasir/transaksi-baru.php & admin/master.php).
         $serviceRows = api_collect_all('layanan', 'list');
         if ($serviceRows !== []) {
             $services = [];
@@ -157,7 +167,8 @@ function sync_live_database(): bool
             }
         }
 
-        // Ambil daftar staf dari PenggunaController.php khusus untuk halaman admin/users.php
+        // Khusus role pemilik, tarik daftar akun staf (kasir & pemilik) dari PenggunaController.php
+        // dan simpan ke $_SESSION['users'] untuk ditampilkan dan dikelola di halaman admin/users.php.
         if ($isOwner) {
             $userRows = api_collect_all('pengguna', 'list');
             if ($userRows !== []) {
@@ -176,7 +187,8 @@ function sync_live_database(): bool
             }
         }
 
-        // Ambil daftar pelanggan dan saldo koin dari PelangganController.php untuk kasir & admin
+        // Ambil daftar pelanggan beserta no_hp, kode_kartu, status member, dan saldo koin dari PelangganController.php
+        // ke $_SESSION['members'] untuk fitur autocomplete/scan QR kasir dan tabel kasir/pelanggan.php.
         $memberRows = api_collect_all('pelanggan', 'list', ['limit' => 100]);
         $members = [];
         foreach ($memberRows as $row) {
@@ -196,7 +208,8 @@ function sync_live_database(): bool
             $_SESSION['members'] = $members;
         }
 
-        // Ambil master shift dari ShiftController.php dan roster hari ini dari JadwalShiftController.php
+        // Ambil master shift dari ShiftController.php dan gabungkan dengan daftar kasir bertugas hari ini dari
+        // JadwalShiftController.php ke $_SESSION['shifts'] untuk badge shift di includes/header.php & validasi presensi.
         $shiftRows = api_collect_all('shift', 'list');
         $rosterRows = api_collect_all('jadwal-shift', 'list', ['tanggal' => date('Y-m-d')]);
 
@@ -235,7 +248,8 @@ function sync_live_database(): bool
             }
         }
 
-        // Ambil riwayat transaksi dari TransaksiController.php untuk kasir, pemilik, atau pelanggan sendiri
+        // Tarik riwayat transaksi dari TransaksiController.php, cocokkan kode kartu pelanggan, serta klasifikasikan
+        // kategori & porsi koin cuci/kering ke $_SESSION['transactions'] untuk kasir/transaksi.php, admin/laporan.php, dan pelanggan/index.php.
         if ($isOwner || $isKasir || $isCustomer) {
             $txRows = api_collect_all('transaksi', 'list', [
                 'start' => '2000-01-01',
@@ -267,7 +281,8 @@ function sync_live_database(): bool
                 $berat = (float) ($row['total_berat'] ?? 0);
                 $waktu = strtotime((string) $row['tanggal_transaksi']);
 
-                // Pisahkan total koin menjadi koin cuci dan koin kering sesuai nama layanan
+                // Bagi total koin menjadi koin_cuci dan koin_kering berdasarkan kata kunci nama layanan
+                // agar tampilan rincian token di halaman riwayat dan rekap tetap akurat.
                 $totalKoin = (int) ($row['total_koin'] ?? 0);
                 $adaCuci = stripos($layananText, 'cuci') !== false;
                 $adaKering = stripos($layananText, 'kering') !== false;
@@ -315,7 +330,8 @@ function sync_live_database(): bool
             $_SESSION['transactions'] = $txs;
         }
 
-        // Ambil rekap shift dan log presensi dari DashboardRekapController.php untuk kasir & admin
+        // Khusus pemilik dan kasir, tarik rekap shift operasional dari DashboardRekapController.php untuk mengisi
+        // $_SESSION['shifts_recap'] (halaman kasir/rekap.php & admin/laporan.php) dan $_SESSION['presensi'] (admin/presensi.php).
         if ($isOwner || $isKasir) {
             $recapRows = api_collect_all('rekap', 'shift', [
                 'start' => '2000-01-01',
@@ -365,7 +381,9 @@ function sync_live_database(): bool
     }
 }
 
-// Simpan transaksi baru ke TransaksiController.php dari form kasir/transaksi-baru.php
+// Simpan transaksi baru dari form kasir/transaksi-baru.php ke TransaksiController.php.
+// Menyusun array detail_transaksi (layanan utama + item addons), memanggil api_call('transaksi', 'create', 'POST'),
+// lalu menyinkronkan ulang sesi agar invoice baru langsung muncul (atau mencatat error ke $GLOBALS['kino_last_db_error']).
 function db_save_transaction(array $data): ?string
 {
     if (empty($_SESSION['user_id'])) {
@@ -373,12 +391,13 @@ function db_save_transaction(array $data): ?string
         return null;
     }
 
-    // Susun item detail transaksi (berat untuk cucian, jumlah untuk addon) sesuai API
+    // Susun rincian item transaksi sesuai format endpoint TransaksiController.php:
+    // layanan utama memakai 'jumlah' & 'berat', sedangkan setiap addon memakai 'jumlah'.
     $details = [];
     $mode = $data['pricing_mode'] ?? 'unit';
 
     if ($mode === 'unit') {
-        // Untuk layanan satuan, kirim juga berat setara agar backend menghitung putaran sesuai qty
+        // Untuk layanan mode satuan, kirim berat setara (7.5 kg * qty) agar perhitungan putaran backend tetap cocok.
         $unitQty = max(1, (int) ($data['qty'] ?? 1));
         $details[] = [
             'id_layanan' => (int) ($data['service_id'] ?? 1),
@@ -417,7 +436,9 @@ function db_save_transaction(array $data): ?string
     return (string) ($response['data']['data']['no_invoice'] ?? '');
 }
 
-// Daftarkan pelanggan baru lewat PelangganController.php dan ambil kode kartunya
+// Daftarkan pelanggan baru (beserta password opsional untuk akun portal pelanggan) lewat PelangganController.php.
+// Setelah sukses, panggil sync_live_database() untuk mengambil kode_kartu yang otomatis dibuat trigger database;
+// dipakai oleh kasir/pelanggan.php dan pelanggan/daftar.php.
 function db_save_member(string $nama, string $wa, ?string $password = null): ?array
 {
     $payload = [
@@ -437,7 +458,7 @@ function db_save_member(string $nama, string $wa, ?string $password = null): ?ar
 
     sync_live_database();
 
-    // Ambil kode_kartu hasil trigger database dari daftar member yang baru disinkronkan
+    // Cari kode_kartu hasil trigger PostgreSQL dari $_SESSION['members'] yang baru disegarkan.
     $member = null;
     foreach ($_SESSION['members'] ?? [] as $m) {
         if ((string) ($m['wa'] ?? '') === $wa) {
@@ -454,7 +475,9 @@ function db_save_member(string $nama, string $wa, ?string $password = null): ?ar
     ];
 }
 
-// Ambil shift kasir yang sedang aktif dari ShiftOperasionalController.php
+// Cek apakah kasir sedang memiliki shift operasional aktif lewat ShiftOperasionalController.php ('current').
+// Dipakai oleh kasir/index.php, kasir/transaksi-baru.php, dan kasir/rekap.php untuk menampilkan status shift
+// sekaligus menutup otomatis shift dari hari sebelumnya yang lewat > 2 jam dari jam selesainya.
 function db_active_shift(string $kasir_name = ''): ?array
 {
     $response = api_call('shift-operasional', 'current', 'GET');
@@ -468,7 +491,8 @@ function db_active_shift(string $kasir_name = ''): ?array
         return null;
     }
 
-    // Tutup otomatis shift dari hari sebelumnya yang lewat jam selesai agar tidak macet
+    // Tutup otomatis shift yang berasal dari hari sebelumnya jika sudah lewat 2 jam dari jam selesai
+    // agar kasir tidak terkunci dari shift kemarin, sambil menjaga shift hari ini tetap aman.
     $mulaiTs = strtotime((string) ($row['mulai_pada'] ?? ''));
     $jamSelesai = (string) ($row['jam_selesai'] ?? '');
     if ($mulaiTs && $jamSelesai !== '') {
@@ -476,7 +500,7 @@ function db_active_shift(string $kasir_name = ''): ?array
         if ($batas !== false && $batas <= $mulaiTs) {
             $batas += 86400;
         }
-        // Jangan tutup paksa shift di hari yang sama karena kasir mungkin masih melayani pelanggan
+        // Jangan menutup paksa shift yang dimulai hari ini karena kasir mungkin masih lembur melayani pelanggan.
         $mulaiTanggal = date('Y-m-d', $mulaiTs);
         $lewatHari = $mulaiTanggal < date('Y-m-d');
 
@@ -505,7 +529,8 @@ function db_active_shift(string $kasir_name = ''): ?array
     ];
 }
 
-// Cek di jadwal-shift apakah kasir sudah menutup shiftnya hari ini
+// Periksa dari cache roster jadwal shift apakah kasir sudah berstatus 'selesai' menutup shift hari ini.
+// Dipakai di kasir/index.php untuk mencegah kasir membuka ulang shift yang sudah ditutup pada hari yang sama.
 function db_kasir_closed_today(string $kasir_name): bool
 {
     foreach (db_shift_roster_cache()['rows'] as $row) {
@@ -520,7 +545,9 @@ function db_kasir_closed_today(string $kasir_name): bool
     return false;
 }
 
-// Buka shift kasir lewat ShiftOperasionalController.php lalu sinkronkan data ke sesi
+// Buka shift kerja baru untuk kasir yang sedang login lewat ShiftOperasionalController.php ('open').
+// Dipanggil saat kasir menekan tombol presensi masuk di kasir/index.php, lalu menyegarkan sesi lewat sync_live_database()
+// atau menyimpan pesan kegagalan ke $GLOBALS['shift_start_error'].
 function db_start_shift(string $kasir_name, int $shift_id = 2): bool
 {
     $response = api_call('shift-operasional', 'open', 'POST', [], [
@@ -537,7 +564,8 @@ function db_start_shift(string $kasir_name, int $shift_id = 2): bool
     return true;
 }
 
-// Tutup shift aktif milik kasir beserta total kas fisik lewat ShiftOperasionalController.php
+// Tutup shift aktif milik kasir beserta setoran kas fisik (total_fisik) dan catatan lewat ShiftOperasionalController.php.
+// Dipanggil dari form tutup shift di kasir/rekap.php, lalu menyegarkan sesi atau menyimpan error ke $GLOBALS['shift_close_error'].
 function db_close_shift(string $kasir_name, int $total_fisik = 0, int $selisih = 0, string $catatan = ''): bool
 {
     $payload = ['total_fisik' => $total_fisik];
@@ -557,13 +585,15 @@ function db_close_shift(string $kasir_name, int $total_fisik = 0, int $selisih =
     return true;
 }
 
-// Format angka menjadi string mata uang Rupiah untuk tampilan halaman PHP
+// Format angka nominal menjadi teks Rupiah bertitik ribuan (contoh: 'Rp 15.000').
+// Dipakai di berbagai halaman tampilan PHP pada folder kasir/, admin/, dan pelanggan/.
 function format_rupiah(int $angka): string
 {
     return 'Rp ' . number_format($angka, 0, ',', '.');
 }
 
-// Ambil dan cache roster jadwal shift hari ini dari JadwalShiftController.php
+// Ambil jadwal shift hari ini dari JadwalShiftController.php dan simpan di $GLOBALS sebagai cache satu-request
+// agar pemanggilan berulang dari db_kasir_closed_today(), db_shift_roster(), dan db_roster_configured() tidak boros query.
 function db_shift_roster_cache(): array
 {
     if (!isset($GLOBALS['kino_shift_roster_snapshot'])) {
@@ -577,13 +607,15 @@ function db_shift_roster_cache(): array
     return $GLOBALS['kino_shift_roster_snapshot'];
 }
 
-// Hapus cache roster shift agar pemanggilan berikutnya memuat ulang dari JadwalShiftController.php
+// Hapus cache roster di $GLOBALS setelah jadwal shift diubah oleh pemilik di admin/master.php
+// agar pemanggilan db_shift_roster_cache() berikutnya mengambil data terbaru dari backend.
 function db_shift_roster_flush(): void
 {
     unset($GLOBALS['kino_shift_roster_snapshot']);
 }
 
-// Normalisasi nama shift (buang awalan "Shift" dan spasi ganda) untuk pencocokan roster
+// Normalisasi nama shift menjadi huruf kecil tanpa awalan 'shift ' dan tanpa spasi berlebih
+// untuk kebutuhan pencocokan nama shift secara konsisten di helper PHP.
 function shift_roster_key(string $name): string
 {
     $n = strtolower(trim($name));
@@ -592,13 +624,15 @@ function shift_roster_key(string $name): string
     return preg_replace('/\s+/', ' ', $n);
 }
 
-// Kembalikan ID shift apa adanya karena pemetaan sudah ditangani backend
+// Kembalikan ID shift apa adanya sebagai wrapper kompatibilitas karena pemetaan ID
+// sudah ditangani langsung oleh tabel shift di backend.
 function db_shift_canonical_id(int $shift_id): int
 {
     return $shift_id;
 }
 
-// Simpan daftar kasir pada shift hari ini lewat JadwalShiftController.php (dipanggil admin/master.php)
+// Simpan daftar ID kasir yang bertugas pada shift hari ini lewat JadwalShiftController.php ('save'),
+// lalu hapus cache roster agar perubahan langsung terbaca; dipanggil saat pemilik mengatur jadwal di admin/master.php.
 function db_save_shift_roster(int $shift_id, array $kasir_ids): bool
 {
     $response = api_call('jadwal-shift', 'save', 'POST', [], [
@@ -618,7 +652,8 @@ function db_save_shift_roster(int $shift_id, array $kasir_ids): bool
     return true;
 }
 
-// Ambil daftar nama kasir yang dijadwalkan pada satu shift hari ini dari cache roster
+// Ambil daftar nama kasir yang dijadwalkan pada suatu $shift_id hari ini dari db_shift_roster_cache().
+// Mengembalikan null jika belum ada kasir terdaftar; dipakai oleh kasir_shift_assignment() dan get_active_kasir_shift().
 function db_shift_roster(int $shift_id): ?array
 {
     $names = [];
@@ -632,21 +667,23 @@ function db_shift_roster(int $shift_id): ?array
     return $names === [] ? null : $names;
 }
 
-// Cek apakah pemilik sudah mengatur jadwal shift hari ini di admin/master.php
+// Cek apakah pemilik sudah menyimpan konfigurasi jadwal shift untuk hari ini di admin/master.php.
+// Digunakan oleh kasir_shift_assignment() untuk membedakan jadwal yang belum dibuat vs jadwal yang sengaja dikosongkan.
 function db_roster_configured(): bool
 {
     return (bool) db_shift_roster_cache()['configured'];
 }
 
 
-// Validasi apakah kasir boleh presensi pada shift ini berdasarkan roster dari JadwalShiftController.php
+// Validasi apakah kasir boleh melakukan presensi pada $shift tertentu berdasarkan roster hari ini.
+// Mengembalikan array ['allowed', 'reason', 'roster'] yang dipakai oleh kasir/index.php sebelum memanggil db_start_shift().
 function kasir_shift_assignment(string $kasir_name, array $shift): array
 {
     $shift_id = (int) ($shift['id'] ?? 0);
     $shift_label = (string) ($shift['nama'] ?? 'shift ini');
     $roster = db_shift_roster($shift_id);
 
-    // Tolak presensi jika jadwal shift hari ini belum diatur atau dikosongkan pemilik
+    // Tolak presensi jika jadwal shift hari ini belum dikonfigurasi pemilik atau tidak ada kasir di shift ini.
     if ($roster === null) {
         if (!db_roster_configured()) {
             return [
@@ -676,12 +713,14 @@ function kasir_shift_assignment(string $kasir_name, array $shift): array
     ];
 }
 
-// Tentukan shift kasir yang sedang aktif berdasarkan jam sekarang dan jadwal roster
+// Tentukan shift yang sedang aktif saat ini dengan membandingkan jam sekarang terhadap rentang jam shift.
+// Jika ada lebih dari satu shift yang jamnya bertumpuk, prioritas diberikan pada shift yang memuat nama kasir di roster;
+// dipanggil oleh includes/header.php (untuk badge header) dan kasir/index.php (untuk kartu presensi).
 function get_active_kasir_shift(string $kasir_name): array
 {
     $all_shifts = $_SESSION['shifts'] ?? [];
 
-    // Pastikan daftar shift sudah dimuat dari backend sebelum menentukan shift aktif
+    // Jika $_SESSION['shifts'] masih kosong, tarik data shift dari backend dulu sebelum menghitung shift aktif.
     if (empty($all_shifts)) {
         sync_live_database();
         $all_shifts = $_SESSION['shifts'] ?? [];
@@ -700,7 +739,8 @@ function get_active_kasir_shift(string $kasir_name): array
 
     $now = date('H:i');
 
-    // Pilih shift sesuai jam sekarang; jika jam bertumpuk, utamakan yang memuat nama kasir
+    // Kumpulkan semua shift yang jam mulainya-selesainya mencakup waktu sekarang (termasuk shift lintas tengah malam),
+    // lalu jika ada yang bertumpuk, pilih yang memuat nama kasir pada roster hari ini.
     $cocok = [];
     foreach ($all_shifts as $s) {
         $start = (string) ($s['mulai'] ?? '');
@@ -733,11 +773,13 @@ function get_active_kasir_shift(string $kasir_name): array
         return $cocok[0];
     }
 
-    // Jika tidak ada jam shift yang cocok, gunakan shift pertama sebagai cadangan
+    // Jika jam sekarang tidak masuk rentang shift mana pun, kembalikan shift pertama sebagai cadangan.
     return $all_shifts[0];
 }
 
-// Cek login sesi sesuai role; jika belum masuk, arahkan ke halaman login masing-masing
+// Penjaga akses halaman (auth guard): memastikan sesi pengguna valid dan role-nya cocok dengan halaman tujuan.
+// Jika belum login atau salah role, redirect ke login-kasir.php, login-pemilik.php, atau pelanggan/login.php;
+// jika lolos, langsung menjalankan sync_live_database() dan dipanggil di awal includes/header.php.
 function check_auth_guard(string $role): void
 {
     if (session_status() === PHP_SESSION_NONE) {
@@ -746,7 +788,7 @@ function check_auth_guard(string $role): void
 
     $sess_role = (string) ($_SESSION['role'] ?? '');
 
-    // Sesi staf memakai user_id + role, sedangkan pelanggan memakai customer_id
+    // Akun staf (kasir/pemilik) diverifikasi lewat $_SESSION['user_id'], sedangkan pelanggan lewat $_SESSION['customer_id'].
     $is_staff = in_array($role, ['kasir', 'pemilik'], true);
     $authenticated = $is_staff
         ? (!empty($_SESSION['user_id']) && $sess_role === $role)
@@ -763,6 +805,6 @@ function check_auth_guard(string $role): void
         exit;
     }
 
-    // Isi cache sesi lebih dulu sebelum halaman memproses form POST
+    // Pastikan cache data sesi terisi sebelum halaman pemanggil memproses request form POST.
     sync_live_database();
 }

@@ -1,19 +1,23 @@
 <?php
-// Muat helper data.php dan jalankan check_auth_guard('pemilik') sebelum memproses form POST
+// Halaman Master Data pemilik untuk melihat katalog layanan dan mengelola jadwal shift kerja kasir.
+// Memuat includes/data.php lalu langsung memanggil check_auth_guard('pemilik') sebelum memproses POST
+// agar redirect setelah simpan data tetap bersih tanpa terhalang output HTML dari includes/header.php.
 require_once __DIR__ . '/../includes/data.php';
 check_auth_guard('pemilik');
 
 $shift_error = '';
 
-// Tangani POST tambah/edit shift ke API 'shift' & db_save_shift_roster(), lalu sinkronkan via sync_live_database()
+// Menangani pengiriman form POST untuk menambah atau mengubah shift kerja beserta kasir bertugas.
+// Perubahan data shift dikirim ke ShiftController.php via api_call(), sedangkan daftar kasir disimpan
+// ke JadwalShiftController.php lewat db_save_shift_roster() sebelum menyegarkan sesi dan redirect.
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
 
-    // Ambil pilihan kasir dari checkbox. Kosong = tidak ada kasir ditugaskan.
+    // Mengumpulkan ID kasir yang dicentang pada checkbox selected_staff[] (kosong berarti belum ada kasir ditugaskan)
     $selected_ids = isset($_POST['selected_staff']) && is_array($_POST['selected_staff'])
         ? array_values(array_filter(array_map('intval', $_POST['selected_staff'])))
         : [];
 
-    // Ambil daftar nama kasir dari $_SESSION['users'] berdasarkan checkbox selected_staff
+    // Memetakan ID terpilih menjadi daftar nama kasir dari $_SESSION['users'] untuk kebutuhan tampilan/log
     $selected_names = [];
     foreach (($_SESSION['users'] ?? []) as $u) {
         if (in_array((int) ($u['id'] ?? 0), $selected_ids, true)) {
@@ -21,7 +25,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
         }
     }
 
-    // Validasi duplikasi nama shift lalu kirim ke api_call('shift', 'create') dan redirect ke master.php?tab=shift
+    // Blok tambah shift baru: menormalkan nama shift, mengecek duplikasi terhadap $_SESSION['shifts'],
+    // lalu mengirim ke ShiftController.php (action 'create'), menyimpan roster lewat db_save_shift_roster(),
+    // menyegarkan cache sesi dengan sync_live_database(), dan redirect ke master.php?tab=shift&toast=saved.
     if ($_POST['action'] === 'add_shift') {
         $nama = trim($_POST['nama_shift'] ?? '');
         $mulai = trim($_POST['mulai'] ?? '08:00');
@@ -29,7 +35,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
 
         $nama_bersih = preg_replace('/^Shift\s+/i', '', $nama);
 
-        // Tolak nama shift yang sudah ada supaya tidak muncul error constraint mentah
+        // Bandingkan nama shift tanpa awalan "Shift " dan tanpa membedakan huruf besar-kecil agar terhindar dari duplikat database
         $nama_bentrok = null;
         $normal_shift = static function ($v): string {
             return strtolower(trim(preg_replace('/^shift\s+/i', '', trim((string) $v))));
@@ -61,7 +67,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
                 exit;
             }
         }
-    // Perbarui data shift via api_call('shift', 'update'), simpan roster kasir, lalu redirect ke master.php?tab=shift
+    // Blok ubah shift yang sudah ada: mengirim nama dan jam baru ke ShiftController.php (action 'update'),
+    // memperbarui jadwal kasir lewat db_save_shift_roster() di JadwalShiftController.php, lalu memanggil
+    // sync_live_database() dan redirect ke master.php?tab=shift&toast=saved.
     } elseif ($_POST['action'] === 'edit_shift') {
         $shift_id = intval($_POST['shift_id'] ?? 0);
         $nama = trim($_POST['nama_shift'] ?? '');
@@ -89,14 +97,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
     }
 }
 
-// Set konfigurasi tab master lalu muat header.php untuk tampilan layout dan sinkronisasi data
+// Mengatur judul halaman, role pemilik, dan tab aktif 'master' sebelum memuat includes/header.php.
+// Header akan menyinkronkan $_SESSION['services'], $_SESSION['shifts'], dan $_SESSION['users'] via
+// sync_live_database() serta merender kerangka atas halaman.
 $page_title = 'Master Data - Kino Coin Laundry';
 $app_role = 'pemilik';
 $active_tab = 'master';
 
 require_once __DIR__ . '/../includes/header.php';
 
-// Saring daftar staf Kasir dari $_SESSION['users'] untuk pilihan checkbox di modal tambah/edit shift
+// Menyaring daftar akun dari $_SESSION['users'] agar hanya staf ber-role 'Kasir' yang muncul sebagai
+// pilihan checkbox penugasan shift di modal Tambah Shift dan Edit Shift.
 $kasir_users = array_filter($_SESSION['users'] ?? [], function($u) {
     return ($u['role'] ?? '') === 'Kasir';
 });
@@ -106,7 +117,8 @@ $subtab = $_GET['tab'] ?? 'layanan';
 
 ?>
 
-<!-- Tampilkan pesan error jika validasi atau panggilan API shift gagal -->
+<!-- Banner pesan error jika validasi nama shift duplikat atau panggilan API ke ShiftController.php
+     maupun JadwalShiftController.php gagal saat form POST diproses di bagian atas file -->
 <?php if (!empty($shift_error)): ?>
 <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:14px;">
     <?= htmlspecialchars($shift_error) ?>
@@ -118,7 +130,8 @@ $subtab = $_GET['tab'] ?? 'layanan';
     <span style="font-size: 11px; color: var(--text-muted);">Pengaturan katalog layanan &amp; shift</span>
 </div>
 
-<!-- Navigasi sub-tab Layanan dan Shift yang mengarah ke master.php?tab=layanan atau ?tab=shift -->
+<!-- Navigasi sub-tab di dalam Master Data untuk berpindah antara katalog Layanan (?tab=layanan)
+     dan manajemen jadwal Shift (?tab=shift) pada halaman master.php ini -->
 <div class="master-tabs" style="display: flex; background: #e2e8f0; border-radius: var(--radius-md); padding: 4px; margin-bottom: 16px;">
     <a href="master.php?tab=layanan" style="flex: 1; text-align: center; padding: 8px; font-size: 13px; font-weight: 800; text-decoration: none; border-radius: 8px; <?= $subtab === 'layanan' ? 'background: white; color: #1e3a8a; box-shadow: 0 2px 6px rgba(0,0,0,0.06);' : 'color: #64748b;' ?>">
         Layanan
@@ -129,7 +142,8 @@ $subtab = $_GET['tab'] ?? 'layanan';
 </div>
 
 <?php if ($subtab === 'layanan'): ?>
-    <!-- Daftar layanan kategori SELF_SERVICE dari $_SESSION['services'] hasil sync_live_database() -->
+    <!-- Kartu katalog layanan kategori SELF_SERVICE dari $_SESSION['services'] (hasil LayananController.php
+         di sync_live_database()). Tarif diformat dengan format_rupiah() dari includes/data.php. -->
     <div class="card">
         <div class="card-title">
             <span>SELF SERVICE (TOKEN)</span>
@@ -148,7 +162,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
         <?php endforeach; ?>
     </div>
 
-    <!-- Daftar layanan kategori DROP_OFF dari $_SESSION['services'] -->
+    <!-- Kartu katalog layanan kategori DROP_OFF dari $_SESSION['services'] untuk layanan kiloan/lipat tunai -->
     <div class="card">
         <div class="card-title">
             <span>DROP OFF (TUNAI)</span>
@@ -167,7 +181,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
         <?php endforeach; ?>
     </div>
 
-    <!-- Daftar layanan kategori ADDITIONAL dari $_SESSION['services'] -->
+    <!-- Kartu katalog layanan kategori ADDITIONAL dari $_SESSION['services'] untuk item tambahan seperti sabun/kresek -->
     <div class="card">
         <div class="card-title">
             <span>ADDITIONAL (TUNAI)</span>
@@ -187,7 +201,9 @@ $subtab = $_GET['tab'] ?? 'layanan';
     </div>
 
 <?php else: ?>
-    <!-- Tab daftar shift kerja dari $_SESSION['shifts'] dengan tombol modal tambah via app.js & editShift() -->
+    <!-- Tampilan sub-tab Shift: menampilkan daftar shift kerja dari $_SESSION['shifts'] beserta jam dan kasirnya.
+         Tombol + Tambah membuka #modalAddShift lewat openModal() di assets/js/app.js, sementara tombol Edit
+         mengirim objek JSON shift ke fungsi JS editShift() untuk mengisi modal edit. -->
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
         <span style="font-size: 13px; font-weight: 700;">Daftar Shift Kerja</span>
         <button type="button" class="btn btn-primary" style="width: auto; padding: 6px 14px; font-size: 12px;" onclick="openModal('modalAddShift')">
@@ -214,7 +230,9 @@ $subtab = $_GET['tab'] ?? 'layanan';
 
 <?php endif; ?>
 
-<!-- Modal tambah shift yang mengirim POST action=add_shift ke master.php?tab=shift dan dikelola app.js -->
+<!-- Modal Tambah Shift (#modalAddShift) yang dibuka/ditutup lewat openModal() dan closeModal() di app.js.
+     Form mengirimkan POST action=add_shift ke master.php?tab=shift bersama array selected_staff[] untuk
+     disimpan ke ShiftController.php dan JadwalShiftController.php. -->
 <div class="sheet-overlay" id="modalAddShift">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -260,7 +278,9 @@ $subtab = $_GET['tab'] ?? 'layanan';
     </div>
 </div>
 
-<!-- Modal edit shift yang diisi oleh editShift() dan mengirim POST action=edit_shift ke master.php?tab=shift -->
+<!-- Modal Edit Shift (#modalEditShift) yang kolom input dan checkbox kasirnya diisi otomatis oleh fungsi JS
+     editShift(). Saat disimpan, form mengirim POST action=edit_shift ke master.php?tab=shift untuk memperbarui
+     data di ShiftController.php dan JadwalShiftController.php. -->
 <div class="sheet-overlay" id="modalEditShift">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -308,14 +328,16 @@ $subtab = $_GET['tab'] ?? 'layanan';
 </div>
 
 <script>
-// Isi form #modalEditShift dan centang kasir bertugas lalu buka modal lewat openModal() di app.js
+// Mengisi seluruh field di #modalEditShift sesuai objek shift yang diklik lalu membuka modalnya.
+// Checkbox .edit-staff-checkbox di-reset terlebih dahulu agar kasir yang dilepas tidak tetap tercentang,
+// kemudian modal ditampilkan memakai openModal('modalEditShift') dari assets/js/app.js.
 function editShift(sh) {
     document.getElementById('editShiftId').value = sh.id;
     document.getElementById('editShiftName').value = sh.nama;
     document.getElementById('editShiftStart').value = sh.mulai;
     document.getElementById('editShiftEnd').value = sh.selesai;
     
-    // Auto-check kasir bertugas (reset dulu supaya yang dilepas benar-benar kosong)
+    // Normalisasi daftar kasir bertugas ke huruf kecil supaya pencocokan checkbox akurat
     const assignedList = Array.isArray(sh.staff_list) && sh.staff_list.length
         ? sh.staff_list.map(s => String(s).trim().toLowerCase())
         : (sh.staff || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -329,4 +351,5 @@ function editShift(sh) {
 }
 </script>
 
+<!-- Memuat includes/footer.php untuk menampilkan navigasi bawah pemilik, modal logout, dan assets/js/app.js -->
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

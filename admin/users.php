@@ -1,14 +1,19 @@
 <?php
-// Muat helper data.php dan jalankan check_auth_guard('pemilik') sebelum memproses POST
+// Halaman Manajemen Pengguna untuk pemilik menambah, mengubah, atau menonaktifkan akun kasir dan pemilik.
+// Memuat includes/data.php lalu memanggil check_auth_guard('pemilik') paling awal sebelum output HTML
+// agar pemrosesan form POST serta redirect header('Location: ...') dapat berjalan tanpa error.
 require_once __DIR__ . '/../includes/data.php';
 check_auth_guard('pemilik');
 
-// Tangani POST tambah/edit/nonaktifkan pengguna ke API 'pengguna' sebelum output HTML, lalu redirect ke users.php
+// Penangan seluruh aksi POST CRUD akun (add_user, edit_user, deactivate_user) sebelum render HTML.
+// Setiap aksi memanggil PenggunaController.php lewat api_call('pengguna', ...), menyegarkan cache
+// $_SESSION['users'] via sync_live_database(), lalu redirect kembali ke users.php dengan pesan toast.
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
     $action = $_POST['action'];
 
     $user_error = '';
-    // Validasi input staf baru, cek duplikat username di $_SESSION['users'], lalu panggil api_call('pengguna', 'create')
+    // Aksi tambah pengguna baru: memvalidasi input wajib, minimal 8 karakter password, dan keunikan
+    // username di $_SESSION['users'], lalu mengirim ke PenggunaController.php ('create') sebelum redirect.
     if ($action === 'add_user') {
         $nama = trim($_POST['nama'] ?? '');
         $email = trim($_POST['email'] ?? '');
@@ -21,7 +26,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
         } elseif (strlen($pass) < 8) {
             $user_error = 'Password minimal 8 karakter.';
         } else {
-            // Cek apakah username sudah dipakai (hindari duplikat)
+            // Periksa $_SESSION['users'] tanpa membedakan huruf besar-kecil agar tidak ada username ganda
             $is_duplicate = false;
             foreach ($_SESSION['users'] as $u) {
                 if (strcasecmp($u['username'], $username) === 0) {
@@ -48,7 +53,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
                 }
             }
         }
-    // Perbarui profil staf via api_call('pengguna', 'update') dan ganti password via api_call('pengguna', 'password') jika diisi
+    // Aksi ubah profil pengguna: memperbarui nama lewat PenggunaController.php ('update') sambil menjaga
+    // username dan role asli; jika kolom password baru diisi, juga memanggil endpoint 'password' sebelum
+    // menyegarkan sesi lewat sync_live_database() dan redirect dengan ?toast=saved.
     } elseif ($action === 'edit_user') {
         $user_id = intval($_POST['user_id'] ?? 0);
         $nama = trim($_POST['nama'] ?? '');
@@ -85,7 +92,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
             }
 
             if ($user_error !== '') {
-                // biarkan jatuh ke render form dengan pesan error
+                // Jangan redirect bila ada error validasi/password supaya pesan error tampil di form modal
             } elseif (!api_ok($resp)) {
                 $user_error = api_error_message($resp);
             } else {
@@ -96,7 +103,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
         }
     } elseif ($action === 'deactivate_user') {
         $user_id = intval($_POST['user_id'] ?? 0);
-        // Penjagaan agar akun Pemilik tidak bisa dinonaktifkan sebelum panggil api_call('pengguna', 'delete')
+        // Penjagaan role: pastikan akun yang akan dinonaktifkan bukan 'pemilik' sebelum mengirim
+        // permintaan hapus/nonaktif ke PenggunaController.php ('delete') dan menyegarkan sesi.
         $target_role = '';
         foreach ($_SESSION['users'] ?? [] as $u) {
             if ((int) ($u['id'] ?? 0) === $user_id) { $target_role = strtolower($u['role'] ?? ''); break; }
@@ -118,7 +126,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
     }
 }
 
-// Set konfigurasi tab user lalu muat header.php untuk tampilan layout dan sinkronisasi data
+// Mengatur metadata halaman tab 'user' dan memuat includes/header.php untuk menampilkan header pemilik
+// serta menjalankan sync_live_database() agar $_SESSION['users'] terisi daftar akun terbaru.
 $page_title = 'Manajemen Pengguna - Kino Coin Laundry';
 $app_role = 'pemilik';
 $active_tab = 'user';
@@ -126,13 +135,14 @@ $active_tab = 'user';
 require_once __DIR__ . '/../includes/header.php';
 ?>
 
-<!-- Tampilkan pesan error jika validasi atau panggilan API pengguna gagal -->
+<!-- Kotak peringatan error apabila validasi input atau panggilan API ke PenggunaController.php gagal -->
 <?php if (!empty($user_error)): ?>
     <div style="background:#fee2e2; border:1px solid #fca5a5; color:#dc2626; padding:12px 14px; border-radius:10px; font-size:12px; font-weight:700; margin-bottom:16px;">
         <?= htmlspecialchars($user_error) ?>
     </div>
 <?php endif; ?>
-<!-- Header manajemen pengguna beserta tombol pembuka #modalAddUser lewat openModal() di app.js -->
+<!-- Header halaman Manajemen Pengguna: menampilkan total akun di $_SESSION['users'] dan tombol
+     + Tambah yang memanggil openModal('modalAddUser') di assets/js/app.js -->
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
     <div>
         <h2 style="font-size: 16px; font-weight: 800;">Manajemen Pengguna</h2>
@@ -143,7 +153,9 @@ require_once __DIR__ . '/../includes/header.php';
     </button>
 </div>
 
-<!-- Daftar kartu pengguna dari $_SESSION['users'] dengan tombol editUser() dan form nonaktifkan staf ke users.php -->
+<!-- Daftar kartu staf dan pemilik dari $_SESSION['users'] (hasil sinkronisasi PenggunaController.php).
+     Setiap kartu memiliki tombol Edit yang memanggil fungsi JS editUser(), serta form POST
+     deactivate_user ke users.php khusus akun non-pemilik agar pemilik utama tidak terhapus. -->
 <?php foreach ($_SESSION['users'] as $u): 
     $is_owner = ($u['role'] === 'Pemilik');
 ?>
@@ -180,7 +192,9 @@ require_once __DIR__ . '/../includes/header.php';
 </div>
 <?php endforeach; ?>
 
-<!-- Modal tambah staf baru yang mengirim POST action=add_user ke users.php dan dikontrol app.js -->
+<!-- Modal Tambah Pengguna (#modalAddUser) yang dikontrol openModal() dan closeModal() di assets/js/app.js.
+     Mengirim POST action=add_user ke users.php untuk membuat akun baru lewat PenggunaController.php,
+     dan mempertahankan isian nama/username/email jika terjadi error validasi. -->
 <div class="sheet-overlay" id="modalAddUser">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -222,7 +236,9 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
-<!-- Modal edit staf yang diisi oleh editUser() dan mengirim POST action=edit_user ke users.php -->
+<!-- Modal Edit Pengguna (#modalEditUser) yang nilainya diisi otomatis oleh fungsi JS editUser().
+     Form mengirimkan POST action=edit_user ke users.php untuk memperbarui nama (dan password baru
+     bila kolomnya diisi) melalui PenggunaController.php. -->
 <div class="sheet-overlay" id="modalEditUser">
     <div class="sheet-card">
         <div class="sheet-handle"></div>
@@ -255,7 +271,8 @@ require_once __DIR__ . '/../includes/header.php';
 </div>
 
 <script>
-// Isi form #modalEditUser dari data user terpilih lalu buka modal lewat openModal() di app.js
+// Menyalin data objek pengguna (id, nama, email) ke dalam input modal #modalEditUser lalu
+// memanggil openModal('modalEditUser') di assets/js/app.js untuk menampilkan form editnya.
 function editUser(u) {
     document.getElementById('editUserId').value = u.id;
     document.getElementById('editUserNama').value = u.nama;
@@ -264,7 +281,8 @@ function editUser(u) {
 }
 </script>
 
-<!-- Buka kembali modal tambah atau edit otomatis lewat openModal() di app.js jika POST menghasilkan error -->
+<!-- Skrip pemulihan UI: jika submit POST tambah/edit menghasilkan $user_error, modal terkait
+     otomatis dibuka kembali lewat openModal() di assets/js/app.js saat halaman selesai dimuat -->
 <?php if (!empty($user_error)): ?>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
@@ -274,4 +292,5 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 <?php endif; ?>
 
+<!-- Memuat includes/footer.php untuk navigasi bawah pemilik, modal konfirmasi keluar, dan assets/js/app.js -->
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

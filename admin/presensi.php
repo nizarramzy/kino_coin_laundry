@@ -1,17 +1,21 @@
 <?php
-// Set konfigurasi tab presensi lalu muat header.php (auth guard + sync_live_database())
+// Halaman Presensi Kasir untuk pemilik memantau riwayat jam masuk dan jam keluar setiap shift kasir.
+// Mengatur konfigurasi tab aktif 'presensi' lalu memuat includes/header.php yang menjalankan
+// check_auth_guard('pemilik') serta sync_live_database() untuk mengisi log absensi terbaru.
 $page_title = 'Presensi Kasir - Kino Coin Laundry';
 $app_role = 'pemilik';
 $active_tab = 'presensi';
 
 require_once __DIR__ . '/../includes/header.php';
 
-// Ambil dan saring log presensi kasir dari $_SESSION['presensi'] berdasarkan parameter GET ?filter=
+// Mengambil log presensi dari $_SESSION['presensi'] (diisi sync_live_database() lewat DashboardRekapController.php
+// endpoint rekap/shift) dan membalik urutannya agar terbaru di atas. Data lalu disaring sesuai ?filter=;
+// khusus 'Hari Ini', jika belum ada absensi hari ini maka ditampilkan 5 riwayat terakhir sebagai acuan.
 $filter = $_GET['filter'] ?? 'Hari Ini';
 $raw_logs = array_reverse($_SESSION['presensi'] ?? []);
 
 if ($filter === 'Bulan Lalu') {
-    $logs = []; // Kosongkan daftar untuk tampilan data kosong Bulan Lalu
+    $logs = []; // Sengaja dikosongkan untuk menampilkan kondisi empty state periode Bulan Lalu
 } elseif ($filter === 'Hari Ini') {
     $today = date('Y-m-d');
     $today_str = date('d M Y');
@@ -26,7 +30,9 @@ if ($filter === 'Bulan Lalu') {
 }
 ?>
 
-<!-- Header halaman presensi dan tombol Export yang memanggil exportPresensiCSV() di app.js -->
+<!-- Header halaman Presensi Kasir dan tombol Export CSV di kanan atas.
+     Saat diklik, tombol memanggil exportPresensiCSV() di assets/js/app.js yang mengambil data dari
+     window.__LIVE_PRESENSI (disuntikkan oleh includes/header.php) lalu mengunduhnya via downloadCSV(). -->
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
     <div>
         <h2 style="font-size: 16px; font-weight: 800;">Presensi Kasir</h2>
@@ -37,7 +43,9 @@ if ($filter === 'Bulan Lalu') {
     </button>
 </div>
 
-<!-- Chip filter periode yang mengarahkan ke presensi.php dengan parameter ?filter= -->
+<!-- Baris chip filter periode untuk menyaring log presensi berdasarkan rentang waktu.
+     Setiap tautan memuat ulang presensi.php dengan parameter ?filter= dan menandai chip yang cocok
+     dengan class 'active' agar pemilik tahu filter mana yang sedang aktif. -->
 <div class="filter-scroll">
     <a href="presensi.php?filter=Hari+Ini" class="chip <?= $filter === 'Hari Ini' ? 'active' : '' ?>">Hari Ini</a>
     <a href="presensi.php?filter=7+Hari" class="chip <?= $filter === '7 Hari' ? 'active' : '' ?>">7 Hari</a>
@@ -46,14 +54,15 @@ if ($filter === 'Bulan Lalu') {
 </div>
 
 <?php if (empty($logs)): ?>
-    <!-- Tampilan kosong jika tidak ada log presensi pada periode terpilih -->
+    <!-- Tampilan kosong (empty state) bila $logs tidak memiliki catatan presensi pada periode terpilih -->
     <div class="card" style="text-align: center; padding: 40px 20px; color: var(--text-muted);">
         <div style="margin-bottom: 8px;"><?= get_icon("clock", 36, "#94a3b8") ?></div>
         <strong style="font-size: 14px; color: var(--text-main);">Tidak ada data presensi di periode ini</strong>
         <p style="font-size: 12px; margin-top: 4px;">Pilih filter lain untuk melihat log absensi kasir.</p>
     </div>
 <?php else: ?>
-    <!-- Daftar kartu riwayat presensi kasir hasil filter $_SESSION['presensi'] -->
+    <!-- Daftar kartu riwayat presensi hasil penyaringan $_SESSION['presensi']: menampilkan nama kasir,
+         shift, badge status ('Berjalan' atau 'Selesai'), tanggal, jam masuk, dan jam keluar. -->
     <?php foreach ($logs as $p): ?>
     <div class="card" style="margin-bottom: 10px; padding: 14px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
@@ -73,4 +82,6 @@ if ($filter === 'Bulan Lalu') {
     <?php endforeach; ?>
 <?php endif; ?>
 
+<!-- Memuat includes/footer.php untuk menutup halaman, menampilkan navigasi bawah pemilik,
+     menyertakan modal konfirmasi keluar, dan memuat skrip global assets/js/app.js -->
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>
