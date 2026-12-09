@@ -1,0 +1,44 @@
+/* Shared Auth Layout (Kasir, Pemilik, Pelanggan Login & Daftar) */
+.login-page-wrapper {
+    width: 100%;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background-color: var(--bg-main);
+}
+.login-card-box {
+    width: 100%;
+    max-width: 440px;
+    background: #ffffff;
+    border-radius: 24px;
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+}
+.login-header-top {
+    padding: 32px 24px 26px 24px;
+    color: #ffffff;
+    text-align: center;
+}
+.login-header-top.theme-kasir {
+    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+}
+.login-header-top.theme-pemilik {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+}
+.login-header-top.theme-pelanggan {
+    background: linear-gradient(135deg, #d97706 0%, #ea580c 100%);
+}
+.login-header-top.theme-daftar {
+    background: linear-gradient(135deg, #d97706 0%, #ea580c 100%);
+    padding: 26px 24px 20px 24px;
+}
+.login-sheet-card {
+    padding: 28px 24px 34px 24px;
+    background: #ffffff;
+}
+.login-sheet-card.compact {
+    padding: 24px 24px 30px 24px;
+}

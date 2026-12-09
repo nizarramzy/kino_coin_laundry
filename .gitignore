@@ -1,0 +1,12 @@
+# Konfigurasi database (berisi password)
+backend/config/database.local.php
+
+# File debug
+backend/phpinfo.php
+
+# Environment variables (secrets)
+.env
+.env.local
+
+# Vercel local link
+.vercel/
