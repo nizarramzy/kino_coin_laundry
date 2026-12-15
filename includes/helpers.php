@@ -152,3 +152,41 @@ function customer_actor(): int
     if (empty($_SESSION['customer_id'])) respond(['error' => 'Login pelanggan diperlukan'], 401);
     return (int)$_SESSION['customer_id'];
 }
+
+/**
+ * Menjaga agar roster jadwal_shift tidak kosong setiap pergantian hari.
+ * Jika tanggal target belum punya baris jadwal sama sekali, otomatis salin
+ * roster aktif dari tanggal terakhir yang pernah dikonfigurasi pemilik.
+ */
+function ensure_daily_shift_roster(string $tanggal): void
+{
+    $existing = one(
+        'SELECT COUNT(*)::int AS cnt FROM jadwal_shift WHERE tanggal = ?',
+        [$tanggal]
+    );
+    if (((int) ($existing['cnt'] ?? 0)) > 0) {
+        return;
+    }
+
+    $latest = one(
+        "SELECT MAX(tanggal)::text AS prev_date
+         FROM jadwal_shift
+         WHERE tanggal < ? AND status <> 'dibatalkan'",
+        [$tanggal]
+    );
+    $prevDate = (string) ($latest['prev_date'] ?? '');
+    if ($prevDate === '') {
+        return;
+    }
+
+    execute_sql(
+        "INSERT INTO jadwal_shift (id_shift, id_kasir, tanggal, status, dibuat_oleh)
+         SELECT j.id_shift, j.id_kasir, ?::date, 'dijadwalkan', j.dibuat_oleh
+         FROM jadwal_shift j
+         JOIN pengguna p ON p.id_pengguna = j.id_kasir
+         WHERE j.tanggal = ?::date
+           AND j.status <> 'dibatalkan'
+         ON CONFLICT DO NOTHING",
+        [$tanggal, $prevDate]
+    );
+}

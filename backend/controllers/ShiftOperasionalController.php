@@ -143,6 +143,12 @@ if ($module === 'shift-operasional') {
             respond(['error' => 'ID shift tidak valid'], 422);
         }
 
+        // Pastikan roster hari ini sudah terisi otomatis dari jadwal terakhir yang dikonfigurasi
+        if (function_exists('ensure_daily_shift_roster')) {
+            $todayDb = (string) (one('SELECT CURRENT_DATE::text AS d')['d'] ?? date('Y-m-d'));
+            ensure_daily_shift_roster($todayDb);
+        }
+
         $scheduled = rows(
             "SELECT j.id_jadwal, j.id_shift
              FROM jadwal_shift j

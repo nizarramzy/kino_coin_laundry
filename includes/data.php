@@ -124,7 +124,7 @@ function sync_live_database(): bool
 
                 $kategori = 'SELF_SERVICE';
                 $label = 'Self Service (Token)';
-                $satuan = 'putaran';
+                $satuan = '7.5 kg';
 
                 if (stripos($nama, 'Drop Off') !== false) {
                     $kategori = 'DROP_OFF';
@@ -134,14 +134,21 @@ function sync_live_database(): bool
                     $kategori = 'DROP_OFF';
                     $label = 'Drop Off (Tunai)';
                     $satuan = 'kg';
+                } elseif (stripos($nama, 'extra dry') !== false) {
+                    $kategori = 'ADDITIONAL';
+                    $label = 'Additional (Tambahan)';
+                    $satuan = '20 menit';
+                } elseif (stripos($nama, 'extra spin') !== false) {
+                    $kategori = 'ADDITIONAL';
+                    $label = 'Additional (Tambahan)';
+                    $satuan = '15 menit';
                 } elseif (stripos($nama, 'sabun') !== false || stripos($nama, 'softener') !== false || stripos($nama, 'kresek') !== false) {
                     $kategori = 'ADDITIONAL';
-                    $label = 'Additional (Tunai)';
+                    $label = 'Additional (Tambahan)';
                     $satuan = 'pcs';
-                } elseif (stripos($nama, 'extra dry') !== false) {
-                    $satuan = '20 menit';
                 }
 
+                $isSelfService = ($kategori === 'SELF_SERVICE');
                 $services[] = [
                     'id' => (int) $row['id_layanan'],
                     'kategori' => $kategori,
@@ -154,8 +161,9 @@ function sync_live_database(): bool
                         return $durasi !== '' ? "{$durasi} • {$satuan}" : $satuan;
                     })((string) ($row['durasi'] ?? ''), (string) $satuan),
                     'tarif' => (int) $row['harga'],
-                    'koin_cuci_req' => (stripos($nama, 'cuci') !== false ? 1 : 0),
-                    'koin_kering_req' => (stripos($nama, 'kering') !== false ? 1 : 0),
+                    'koin_cuci_req' => ($isSelfService && stripos($nama, 'cuci') !== false ? 1 : 0),
+                    'koin_kering_req' => ($isSelfService && stripos($nama, 'kering') !== false ? 1 : 0),
+                    'jumlah_koin' => (int) ($row['jumlah_koin'] ?? 0),
                     'satuan' => $satuan,
                     'durasi' => (string) ($row['durasi'] ?? ''),
                     'status' => in_array($row['aktif'], [true, 't', 1, '1'], true) ? 'Aktif' : 'Nonaktif',

@@ -184,7 +184,7 @@ $subtab = $_GET['tab'] ?? 'layanan';
     <!-- Kartu katalog layanan kategori ADDITIONAL dari $_SESSION['services'] untuk item tambahan seperti sabun/kresek -->
     <div class="card">
         <div class="card-title">
-            <span>ADDITIONAL (TUNAI)</span>
+            <span>ADDITIONAL (TAMBAHAN)</span>
             <span style="font-size: 11px; color: var(--warning);">Retail</span>
         </div>
         <?php foreach ($_SESSION['services'] as $svc): 

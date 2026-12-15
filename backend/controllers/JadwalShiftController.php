@@ -13,6 +13,11 @@ if ($module === 'jadwal-shift') {
             respond(['error' => 'Tanggal harus YYYY-MM-DD'], 422);
         }
 
+        // Bawa otomatis roster dari hari terakhir yang dikonfigurasi jika hari ini masih kosong
+        if (function_exists('ensure_daily_shift_roster')) {
+            ensure_daily_shift_roster($tanggal);
+        }
+
         $countRow = one(
             'SELECT COUNT(*)::int AS cnt FROM jadwal_shift WHERE tanggal = ?',
             [$tanggal]

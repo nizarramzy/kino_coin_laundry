@@ -372,6 +372,12 @@ if ($module === 'transaksi') {
                 $price = (int) $service['harga'];
                 $coinsPerProcess = (int) $service['jumlah_koin'];
                 $standardWeight = (float) ($service['berat_standar'] ?? 0);
+                $serviceName = strtolower(trim((string) $service['nama_layanan']));
+                $isOptionalMachineAddon = in_array(
+                    $serviceName,
+                    ['extra spin', 'extra dry'],
+                    true
+                );
 
                 // Drop Off tetap ditagih per proses, tetapi bukan layanan koin mesin.
                 if (stripos((string) $service['nama_layanan'], 'drop off') !== false) {
@@ -382,7 +388,15 @@ if ($module === 'transaksi') {
                     respond(['error' => 'Konfigurasi harga atau koin layanan tidak valid'], 422);
                 }
 
-                if ($coinsPerProcess > 0 || $standardWeight > 0) {
+                // Extra Spin dan Extra Dry dapat dikirim sebagai tambahan opsional
+                // dengan kuantitas (tanpa berat), sambil tetap menghitung koin
+                // mesin sesuai konfigurasi layanan.
+                if ($isOptionalMachineAddon && array_key_exists('jumlah', $item)) {
+                    $weight = null;
+                    $quantity = integer($item['jumlah']);
+                    $machineCoins = $quantity * $coinsPerProcess;
+                    $subtotal = $quantity * $price;
+                } elseif ($coinsPerProcess > 0 || $standardWeight > 0) {
                     need($item, ['berat']);
                     $weight = (float) positive_weight($item['berat']);
                     $processWeight = $standardWeight > 0 ? $standardWeight : 7.5;
