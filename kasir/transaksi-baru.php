@@ -311,7 +311,7 @@ require_once __DIR__ . '/../includes/header.php';
             <select name="service_id" id="serviceSelect" class="form-control" required>
                 <?php foreach ($_SESSION['services'] as $s): ?>
                     <?php if ($s['kategori'] === 'ADDITIONAL') continue; ?>
-                    <option value="<?= $s['id'] ?>" data-price="<?= $s['tarif'] ?>" data-category="<?= $s['kategori'] ?>" data-unit="<?= htmlspecialchars($s['satuan']) ?>" <?= ($s['id'] === 3 ? 'selected' : '') ?>>
+                    <option value="<?= $s['id'] ?>" data-name="<?= htmlspecialchars($s['nama']) ?>" data-price="<?= $s['tarif'] ?>" data-category="<?= $s['kategori'] ?>" data-unit="<?= htmlspecialchars($s['satuan']) ?>" <?= ($s['id'] === 3 ? 'selected' : '') ?>>
                         <?= htmlspecialchars($s['nama']) ?> — <?= format_rupiah($s['tarif']) ?> (<?= $s['satuan'] ?>)
                     </option>
                 <?php endforeach; ?>

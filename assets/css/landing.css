@@ -116,7 +116,7 @@
         flex: 1;
     }
 
-    /* nav â€” sama seperti pill di versi HP */
+    /* nav — sama seperti pill di versi HP */
     .lp-nav {
         display: flex;
         align-items: center;
@@ -265,7 +265,7 @@
         margin-top: 3px;
     }
 
-    /* kartu status â€” kaca biru, sama seperti kartu fitur di HP */
+    /* kartu status — kaca biru, sama seperti kartu fitur di HP */
     .lp-visual { perspective: 1100px; }
     .lp-card {
         background: rgba(255, 255, 255, 0.12);
@@ -350,7 +350,7 @@
     .lp-row span { color: rgba(255, 255, 255, 0.82); }
     .lp-row strong { font-weight: 800; text-align: right; }
 
-    /* kartu fitur â€” identik dengan kartu fitur HP */
+    /* kartu fitur — identik dengan kartu fitur HP */
     .lp-features { padding: 6px 0 46px; }
     .lp-feature-grid {
         display: grid;

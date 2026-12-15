@@ -255,7 +255,7 @@ function initTransactionCalculator() {
         const rate = parseInt(option.getAttribute('data-price') || 0);
         const category = option.getAttribute('data-category') || 'SELF_SERVICE';
         const unit = option.getAttribute('data-unit') || 'putaran';
-        const serviceName = option.text.split('â€”')[0].trim();
+        const serviceName = (option.getAttribute('data-name') || option.text.split('—')[0]).trim();
         const pricingMode = servicePricingMode(serviceName, category);
         const weightBased = pricingMode === 'block';
 
@@ -484,7 +484,7 @@ function initCustomerAutocomplete() {
                 item.style.borderBottom = '1px solid #f1f5f9';
                 item.innerHTML = `
                     <div style="font-weight:700; font-size:13px; color:#0f172a;">${m.nama} <span style="font-size:11px; color:#2563eb;">(${m.kode_kartu})</span></div>
-                    <div style="font-size:11px; color:#64748b;">${m.wa} â€¢ ${m.is_member ? 'Member' : 'Non-Member'}</div>
+                    <div style="font-size:11px; color:#64748b;">${m.wa} &bull; ${m.is_member ? 'Member' : 'Non-Member'}</div>
                 `;
                 item.addEventListener('click', function () {
                     input.value = m.nama;
@@ -522,8 +522,7 @@ function selectServiceByCategory(categoryKeyword, btnEl) {
 
     // Prioritas 1: Pencocokan nama layanan persis (bagian teks sebelum tanda pemisah em-dash).
     for (let i = 0; i < select.options.length; i++) {
-        const optText = select.options[i].text.toLowerCase();
-        const optName = optText.split('â€”')[0].trim();
+        const optName = (select.options[i].getAttribute('data-name') || select.options[i].text.split('—')[0]).toLowerCase().trim();
         if (optName === cat || (cat === 'cuci kering' && (optName === 'cuci kering' || optName === 'cuci + kering'))) {
             targetIndex = i;
             break;
@@ -587,8 +586,7 @@ function syncActiveServiceChipFromSelect() {
     const opt = select.options[select.selectedIndex];
     if (!opt) return;
 
-    const optText = opt.text.toLowerCase();
-    const optName = optText.split('â€”')[0].trim();
+    const optName = (opt.getAttribute('data-name') || opt.text.split('—')[0]).toLowerCase().trim();
     const chips = chipContainer.querySelectorAll('.chip');
     chips.forEach(c => c.classList.remove('active'));
 
@@ -596,15 +594,15 @@ function syncActiveServiceChipFromSelect() {
     chips.forEach(c => {
         const cCat = (c.getAttribute('data-category') || c.textContent).toLowerCase().trim();
         if (cCat === 'cuci kering' || cCat === 'cuci + kering') {
-            if (optName.includes('cuci kering') || optName.includes('cuci + kering')) {
+            if ((optName.includes('cuci kering') || optName.includes('cuci + kering')) && !optName.includes('drop off')) {
                 matched = c;
             }
         } else if (cCat === 'cuci') {
-            if (optName.includes('cuci') && !optName.includes('cuci kering') && !optName.includes('cuci + kering')) {
+            if (optName.includes('cuci') && !optName.includes('cuci kering') && !optName.includes('cuci + kering') && !optName.includes('drop off')) {
                 matched = c;
             }
         } else if (cCat === 'kering') {
-            if (optName.includes('kering') && !optName.includes('cuci kering') && !optName.includes('cuci + kering')) {
+            if (optName.includes('kering') && !optName.includes('cuci kering') && !optName.includes('cuci + kering') && !optName.includes('drop off')) {
                 matched = c;
             }
         } else if (cCat === 'drop off') {

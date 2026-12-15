@@ -292,9 +292,9 @@ function sync_live_database(): bool
                 // Bagi total koin menjadi koin_cuci dan koin_kering berdasarkan kata kunci nama layanan
                 // agar tampilan rincian token di halaman riwayat dan rekap tetap akurat.
                 $totalKoin = (int) ($row['total_koin'] ?? 0);
-                $adaCuci = stripos($layananText, 'cuci') !== false;
-                $adaKering = stripos($layananText, 'kering') !== false;
-                $adaExtraDry = stripos($layananText, 'extra dry') !== false;
+                $coinText = str_ireplace('cuci kering drop off', '', $layananText);
+                $adaCuci = stripos($coinText, 'cuci') !== false || stripos($coinText, 'extra spin') !== false;
+                $adaKering = stripos($coinText, 'kering') !== false || stripos($coinText, 'extra dry') !== false;
 
                 if ($adaCuci && $adaKering) {
                     $koin_cuci = (int) ceil($totalKoin / 2);
@@ -302,7 +302,7 @@ function sync_live_database(): bool
                 } elseif ($adaCuci) {
                     $koin_cuci = $totalKoin;
                     $koin_kering = 0;
-                } elseif ($adaKering || $adaExtraDry) {
+                } elseif ($adaKering) {
                     $koin_cuci = 0;
                     $koin_kering = $totalKoin;
                 } else {
