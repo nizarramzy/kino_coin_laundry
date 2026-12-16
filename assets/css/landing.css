@@ -1,4 +1,7 @@
-﻿.landing-screen {
+﻿/* Layar utama halaman beranda (index.php) dengan gradasi biru dan susunan vertikal.
+   Mencakup navigasi atas (.landing-top-nav) serta tombol pil peran (.btn-role-tag)
+   untuk pintu masuk portal staf ke login-kasir.php dan login-pemilik.php. */
+.landing-screen {
     background: linear-gradient(180deg, #1e3a8a 0%, #1d4ed8 45%, #2563eb 100%);
     color: #ffffff;
     padding: 24px 22px 30px 22px;
@@ -28,6 +31,8 @@
     background: #ffffff;
     color: #1e3a8a;
 }
+/* Kartu fitur unggulan tampilan mobile di index.php bergaya kaca transparan (glassmorphism).
+   Elemen .icon-circle-landing membungkus ikon SVG dari includes/icons.php agar tetap sejajar. */
 .feature-card-landing {
     background: rgba(255, 255, 255, 0.12);
     border: 1px solid rgba(255, 255, 255, 0.2);
@@ -50,11 +55,15 @@
     flex-shrink: 0;
 }
 
-/* ===== MOBILE WRAPPER: transparan supaya layout Figma tidak berubah ===== */
+/* Pengatur visibilitas wadah tampilan mobile dan desktop pada halaman index.php.
+   Secara bawaan .lp-mobile transparan terhadap alur flex (display: contents),
+   sedangkan .lp-desktop disembunyikan hingga breakpoint layar desktop aktif. */
 .lp-mobile { display: contents; }
 .lp-desktop { display: none; }
 
-/* ===== TABLET (768-899px): kartu terpusat, bukan melar ===== */
+/* Penyesuaian layar tablet (768px-899px) untuk halaman index.php.
+   Menampilkan .landing-screen sebagai kartu terpusat (maksimal 560px) di atas latar abu-abu lembut
+   agar proporsi konten tetap rapi dan tidak melebar penuh. */
 @media (min-width: 768px) and (max-width: 899px) {
     body {
         background: #eef2f7;
@@ -73,7 +82,9 @@
     }
 }
 
-/* ===== DESKTOP (>=900px, termasuk Chrome Desktop Site 980px): gaya sama dengan versi HP, melebar ===== */
+/* Tata letak desktop (>=900px, termasuk mode Desktop Site) untuk halaman index.php.
+   Menyembunyikan .lp-mobile, mengaktifkan latar gradasi radial dengan sorotan kursor (--mx, --my),
+   serta membatasi lebar konten utama di tengah layar melalui .lp-shell. */
 @media (min-width: 900px) {
     .lp-mobile { display: none; }
 
@@ -116,7 +127,9 @@
         flex: 1;
     }
 
-    /* nav — sama seperti pill di versi HP */
+    /* Bilah navigasi atas versi desktop di index.php.
+       Menampilkan logo dan nama Kino Coin Laundry di kiri, serta tombol pil portal staf
+       menuju login-kasir.php dan login-pemilik.php di sisi kanan. */
     .lp-nav {
         display: flex;
         align-items: center;
@@ -170,7 +183,9 @@
     }
     .lp-nav-link:hover { background: #ffffff; color: #1e3a8a; }
 
-    /* hero */
+    /* Bagian hero dua kolom pada tampilan desktop index.php.
+       Memuat logo besar, judul utama, deskripsi singkat, tombol CTA menuju pelanggan/login.php
+       dan pelanggan/daftar.php, serta ringkasan info operasional (.lp-meta). */
     .lp-hero {
         display: grid;
         grid-template-columns: 1.04fr 0.96fr;
@@ -265,7 +280,9 @@
         margin-top: 3px;
     }
 
-    /* kartu status — kaca biru, sama seperti kartu fitur di HP */
+    /* Kartu status operasional real-time bergaya kaca dengan efek perspektif 3D di kolom kanan hero index.php.
+       Menampilkan indikator aktif (.lp-live), jam berjalan (.lp-clock), badge shift (.lp-shift-pill),
+       serta daftar baris informasi layanan (.lp-rows). */
     .lp-visual { perspective: 1100px; }
     .lp-card {
         background: rgba(255, 255, 255, 0.12);
@@ -350,7 +367,9 @@
     .lp-row span { color: rgba(255, 255, 255, 0.82); }
     .lp-row strong { font-weight: 800; text-align: right; }
 
-    /* kartu fitur — identik dengan kartu fitur HP */
+    /* Grid 3 kolom kartu fitur unggulan versi desktop pada index.php.
+       Menampilkan tiga kartu (Token Cuci & Kering, Rekap Otomatis, Scan Kartu Member)
+       dengan gaya kaca transparan dan efek hover terangkat ringan. */
     .lp-features { padding: 6px 0 46px; }
     .lp-feature-grid {
         display: grid;
@@ -395,6 +414,8 @@
         margin: 0;
     }
 
+    /* Bagian footer bawah halaman desktop index.php.
+       Menampilkan garis pemisah tipis, teks hak cipta, dan keterangan singkat aplikasi. */
     .lp-footer {
         border-top: 1px solid rgba(255, 255, 255, 0.18);
         padding: 18px 0 26px;
@@ -407,6 +428,8 @@
     }
     .lp-footer strong { color: #ffffff; font-weight: 700; }
 }
+/* Aksesibilitas pengurangan gerak (reduced motion) pada halaman index.php.
+   Mematikan animasi titik indikator .lp-live-dot apabila perangkat pengguna membatasi efek animasi. */
 @media (prefers-reduced-motion: reduce) {
     .lp-live-dot { animation: none !important; }
 }

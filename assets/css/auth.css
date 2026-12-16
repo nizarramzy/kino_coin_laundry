@@ -1,4 +1,6 @@
-/* Shared Auth Layout (Kasir, Pemilik, Pelanggan Login & Daftar) */
+/* Wadah utama dan kartu tengah untuk seluruh halaman autentikasi
+   (login-kasir.php, login-pemilik.php, pelanggan/login.php, dan pelanggan/daftar.php).
+   Memusatkan kotak form di layar penuh dengan sudut membulat serta bayangan lembut. */
 .login-page-wrapper {
     width: 100%;
     min-height: 100vh;
@@ -17,6 +19,9 @@
     box-shadow: var(--shadow-lg);
     overflow: hidden;
 }
+/* Bagian header kartu autentikasi beserta tema gradasi warna tiap peran pengguna.
+   Biru untuk login-kasir.php, biru gelap untuk login-pemilik.php, serta oranye untuk
+   pelanggan/login.php dan pelanggan/daftar.php (dengan padding lebih ringkas pada .theme-daftar). */
 .login-header-top {
     padding: 32px 24px 26px 24px;
     color: #ffffff;
@@ -35,6 +40,8 @@
     background: linear-gradient(135deg, #d97706 0%, #ea580c 100%);
     padding: 26px 24px 20px 24px;
 }
+/* Area isi formulir input (username/WhatsApp, password, dan tombol kirim) di bawah header kartu.
+   Varian .compact dipakai pada form yang lebih panjang seperti pelanggan/daftar.php agar tetap proporsional. */
 .login-sheet-card {
     padding: 28px 24px 34px 24px;
     background: #ffffff;

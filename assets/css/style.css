@@ -1,6 +1,7 @@
 /* ==========================================================================
-   Kino Coin Laundry - Exact Figma UI/UX Design System
-   Matches 100% Figma Page 2 Mockups + Clean Fluid Expansion on PC
+   Token Desain Global (:root) - Kino Coin Laundry
+   Mendefinisikan palet warna utama, status transaksi, radius sudut, dan bayangan
+   yang dimuat oleh includes/header.php dan dipakai di seluruh halaman aplikasi.
    ========================================================================== */
 
 :root {
@@ -39,6 +40,11 @@
     --shadow-lg: 0 10px 28px -4px rgba(15, 23, 42, 0.1);
 }
 
+/* ==========================================================================
+   Reset Dasar & Kanvas Layar Utama (.app-screen)
+   Menyamakan box-model, font sistem, dan latar dasar untuk seluruh halaman.
+   Kelas .app-screen dibuka di includes/header.php dan ditutup di includes/footer.php.
+   ========================================================================== */
 * {
     box-sizing: border-box;
     margin: 0;
@@ -55,7 +61,7 @@ body {
     min-height: 100vh;
 }
 
-/* App Screen Canvas (Mobile: 100% width; PC: cleanly expanded up to 860px) */
+/* Kanvas utama aplikasi: penuh 100% di mobile dan melebar rapi di layar desktop. */
 .app-screen {
     width: 100%;
     max-width: 100%;
@@ -67,7 +73,9 @@ body {
 }
 
 /* ==========================================================================
-   EXACT FIGMA HEADERS (No fake status bar, pure clean brand gradient)
+   Header Aplikasi Berdasarkan Peran Pengguna
+   Mengatur gradasi header, sapaan, dan avatar untuk kasir (.header-staff),
+   pelanggan (.header-customer), serta pemilik (.header-owner) di includes/header.php.
    ========================================================================== */
 .header-staff {
     background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 100%);
@@ -139,15 +147,21 @@ body {
 }
 
 /* ==========================================================================
-   CONTENT AREA
+   Area Konten Utama (<main class="content-area">)
+   Menampung isi utama halaman di dalam includes/header.php dengan jarak bawah
+   95px agar konten paling bawah tidak tertutup bar navigasi .bottom-nav.
    ========================================================================== */
 .content-area {
     flex: 1;
-    padding: 16px 18px 95px 18px; /* 95px padding bottom for bottom nav */
+    padding: 16px 18px 95px 18px; /* Ruang bawah 95px untuk navigasi bawah */
     width: 100%;
 }
 
-/* Cards */
+/* ==========================================================================
+   Komponen Kartu Konten (.card & .card-title)
+   Wadah panel putih serbaguna untuk mengelompokkan informasi, formulir, dan
+   daftar data di seluruh halaman kasir/, admin/, serta pelanggan/.
+   ========================================================================== */
 .card {
     background: var(--bg-card);
     border-radius: var(--radius-lg);
@@ -167,7 +181,11 @@ body {
     align-items: center;
 }
 
-/* Metrics Row */
+/* ==========================================================================
+   Baris Kartu Metrik Ringkasan (.metrics-row & .metric-box)
+   Menampilkan 3 kotak statistik sejajar (biru, oranye, amber) pada halaman
+   ringkasan seperti kasir/index.php, kasir/rekap.php, admin/index.php, dan admin/laporan.php.
+   ========================================================================== */
 .metrics-row {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -211,7 +229,11 @@ body {
     opacity: 0.88;
 }
 
-/* Badges */
+/* ==========================================================================
+   Badge Status Transaksi & Metode Bayar (.badge)
+   Penanda visual ringkas untuk status lunas/kurang/proses serta metode token/tunai
+   di includes/header.php, kasir/transaksi.php, admin/laporan.php, dan pelanggan/index.php.
+   ========================================================================== */
 .badge {
     display: inline-flex;
     align-items: center;
@@ -249,7 +271,11 @@ body {
     border: 1px solid #bbf7d0;
 }
 
-/* Transactions Item */
+/* ==========================================================================
+   Kartu Item Daftar Transaksi (.trx-item)
+   Mengatur tata letak kode transaksi, nama pelanggan, rincian layanan, total harga,
+   dan tombol detail pada kasir/index.php, kasir/transaksi.php, admin/laporan.php, dan pelanggan/index.php.
+   ========================================================================== */
 .trx-item {
     background: var(--bg-card);
     border: 1px solid var(--border);
@@ -316,7 +342,11 @@ body {
     cursor: pointer;
 }
 
-/* Quick Filter Chips */
+/* ==========================================================================
+   Chip Filter Cepat Horizontal (.filter-scroll & .chip)
+   Daftar tombol filter yang dapat digeser horizontal tanpa scrollbar untuk menyaring
+   status atau kategori data pada kasir/transaksi.php, admin/laporan.php, dan pelanggan/index.php.
+   ========================================================================== */
 .filter-scroll {
     display: flex;
     gap: 8px;
@@ -352,7 +382,11 @@ body {
     border-color: var(--orange);
 }
 
-/* Form Controls */
+/* ==========================================================================
+   Kontrol Formulir & Input (.form-group, .form-label, .form-control)
+   Menyeragamkan tampilan input teks, dropdown, dan fokus biru pada kasir/transaksi-baru.php
+   serta form modal di kasir/pelanggan.php, admin/master.php, dan admin/users.php.
+   ========================================================================== */
 .form-group {
     margin-bottom: 14px;
 }
@@ -383,7 +417,11 @@ body {
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
-/* Buttons */
+/* ==========================================================================
+   Komponen Tombol Aksi (.btn, .btn-primary, .btn-orange, .btn-outline)
+   Gaya tombol lebar penuh untuk aksi kirim form, konfirmasi, dan pembatalan
+   di seluruh halaman transaksi, manajemen data, serta modal keluar di includes/footer.php.
+   ========================================================================== */
 .btn {
     display: inline-flex;
     align-items: center;
@@ -429,8 +467,9 @@ body {
 }
 
 /* ==========================================================================
-   EXACT FIGMA BOTTOM NAVIGATION
-   (Home, Transaksi, Pelanggan, Rekap, Keluar) with orange top-line active
+   Navigasi Bawah Mobile (.bottom-nav & .nav-tab)
+   Bar navigasi tetap di bawah layar yang dirender oleh includes/footer.php sesuai peran
+   pengguna (kasir, pemilik, pelanggan) dengan garis indikator oranye pada tab aktif.
    ========================================================================== */
 .bottom-nav {
     position: fixed;
@@ -481,7 +520,11 @@ body {
     line-height: 1;
 }
 
-/* Floating Action Button (FAB) */
+/* ==========================================================================
+   Tombol Aksi Melayang / Floating Action Button (.fab-btn)
+   Tombol bundar melayang di kanan bawah untuk pintasan cepat membuat transaksi baru
+   pada halaman kasir/index.php dan kasir/transaksi.php.
+   ========================================================================== */
 .fab-btn {
     position: fixed;
     bottom: 75px;
@@ -506,7 +549,11 @@ body {
     transform: scale(1.08);
 }
 
-/* Modals & Overlays */
+/* ==========================================================================
+   Modal Bottom-Sheet & Latar Overlay (.sheet-overlay & .sheet-card)
+   Mengatur tampilan pop-up geser dari bawah beserta tombol tutup untuk modal konfirmasi
+   di includes/footer.php dan modal detail/form lain; dikontrol openModal()/closeModal() di assets/js/app.js.
+   ========================================================================== */
 .sheet-overlay {
     display: none;
     position: fixed;
@@ -578,7 +625,11 @@ body {
     color: var(--text-muted);
 }
 
-/* Toast */
+/* ==========================================================================
+   Notifikasi Toast Melayang (.toast-container & .toast)
+   Wadah #toastContainer di includes/header.php untuk menampilkan pesan sukses, gagal,
+   atau info singkat yang dibuat dan dianimasikan oleh showToast() di assets/js/app.js.
+   ========================================================================== */
 .toast-container {
     position: fixed;
     top: 20px;
@@ -614,7 +665,11 @@ body {
 .toast-error { background: #dc2626; color: #ffffff; }
 .toast-dark { background: #0f172a; color: #ffffff; }
 
-/* Member Card */
+/* ==========================================================================
+   Kartu Member Digital & Wadah QR Code (.member-card-blue & .qr-box-white)
+   Menampilkan kartu identitas pelanggan biru dengan kotak QR putih pada pelanggan/index.php
+   dan modal kartu member di kasir/pelanggan.php; QR dirender oleh assets/js/qr.js.
+   ========================================================================== */
 .member-card-blue {
     background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
     border-radius: 18px;
@@ -659,15 +714,16 @@ body {
 }
 
 /* ==========================================================================
-   DESKTOP PC EXPANSION (min-width: 768px)
-   Keeps the EXACT UI/UX from Figma, but expands the canvas cleanly on PC
+   Penyesuaian Layar Tablet & Desktop Menengah (min-width: 768px)
+   Melebarkan kanvas .app-screen dan .bottom-nav hingga 860px di tengah layar
+   serta mengubah modal .sheet-overlay menjadi dialog pop-up terpusat.
    ========================================================================== */
 @media (min-width: 768px) {
     body {
         background-color: #f1f5f9;
     }
 
-    /* Screen container widens gracefully on PC without changing the design */
+    /* Kanvas utama melebar rapi hingga 860px di tengah layar tanpa mengubah struktur UI. */
     .app-screen {
         max-width: 860px;
         margin: 0 auto;
@@ -675,7 +731,7 @@ body {
         box-shadow: 0 4px 30px rgba(0, 0, 0, 0.06);
     }
 
-    /* Headers span nicely across container */
+    /* Header kasir, pelanggan, dan pemilik menyesuaikan padding lebar kontainer tablet. */
     .header-staff, .header-customer, .header-owner {
         padding: 28px 36px 32px 36px;
         border-radius: 0 0 24px 24px;
@@ -701,7 +757,7 @@ body {
         font-size: 24px;
     }
 
-    /* Bottom Nav remains the EXACT Figma bottom nav, centered cleanly */
+    /* Navigasi bawah tetap sejajar di tengah mengikuti lebar maksimal 860px. */
     .bottom-nav {
         max-width: 860px;
         border-radius: 18px 18px 0 0;
@@ -719,13 +775,13 @@ body {
         font-size: 22px;
     }
 
-    /* FAB pinned to right edge of container */
+    /* Tombol FAB menempel di sisi kanan dalam batas kontainer 860px. */
     .fab-btn {
         right: max(24px, calc(50% - 400px));
         bottom: 80px;
     }
 
-    /* Modals popup smoothly in center on desktop */
+    /* Modal bottom-sheet berubah menjadi dialog pop-up di tengah layar. */
     .sheet-overlay {
         align-items: center;
         justify-content: center;
@@ -748,6 +804,11 @@ body {
     }
 }
 
+/* ==========================================================================
+   Penyelarasan Ikon SVG (.nav-tab .tab-icon & .svg-icon)
+   Memastikan ikon SVG yang dihasilkan fungsi get_icon() di includes/icons.php
+   selalu terpusat rapi di dalam tab navigasi includes/footer.php dan teks inline.
+   ========================================================================== */
 .nav-tab .tab-icon {
     display: flex;
     align-items: center;
@@ -763,11 +824,12 @@ body {
 }
 
 /* ==========================================================================
-   MICRO-INTERACTIONS & TACTILE ANIMATIONS (Alpine.js Enhanced)
-   0% Design Changes — Only Smooth Physics & Responsive Feedback
+   Mikro-Interaksi & Animasi Taktil
+   Menambahkan umpan balik tekan halus pada tombol, chip, kartu transaksi,
+   animasi spring pada modal .sheet-card, serta denyut angka live di assets/js/app.js.
    ========================================================================== */
 
-/* 1. Tactile Press Feedback on Interactive Elements */
+/* Umpan balik tekan (scale) saat tombol, chip filter, FAB, dan kartu transaksi diklik. */
 .btn, .chip, .btn-role-tag, .fab-btn, .trx-details-btn {
     transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease, background-color 0.15s ease !important;
 }
@@ -788,7 +850,7 @@ body {
     transform: scale(0.985);
 }
 
-/* 2. Spring Physics for Bottom Sheet Modal (iOS native curve) */
+/* Animasi gerak spring untuk modal bottom-sheet di mobile dan pop-up di layar >= 768px. */
 .sheet-card {
     animation: springSlideUp 0.32s cubic-bezier(0.32, 0.72, 0, 1) !important;
 }
@@ -808,7 +870,7 @@ body {
     }
 }
 
-/* 3. Smooth Tab Indicator Transition */
+/* Transisi halus garis indikator aktif pada tab navigasi includes/footer.php. */
 .nav-tab {
     transition: color 0.18s ease, transform 0.15s ease !important;
 }
@@ -832,7 +894,8 @@ body {
     width: 28px !important;
 }
 
-/* 4. Live Counter & Tagihan Number Pulse */
+/* Animasi denyut (.num-pulse) saat angka total tagihan/counter diperbarui di
+   kasir/transaksi-baru.php oleh skrip assets/js/app.js. */
 @keyframes numPulse {
     0% { transform: scale(1); }
     50% { transform: scale(1.06); color: var(--primary-light); }
@@ -846,9 +909,9 @@ body {
 
 
 /* ==========================================================================
-   DESKTOP APP SHELL (>=1024px)
-   Tampilan HP tetap sama; di desktop nav bawah jadi sidebar kiri,
-   konten melebar, kartu lebih lega, hover halus.
+   Tata Letak Desktop App Shell (min-width: 1024px)
+   Mengubah .bottom-nav dari includes/footer.php menjadi sidebar kiri tetap 236px,
+   menggeser header & .content-area, serta memberi efek hover lega pada kartu dan form.
    ========================================================================== */
 @media (min-width: 1024px) {
     body {
@@ -862,7 +925,7 @@ body {
         box-shadow: none;
     }
 
-    /* header jadi band lebar sejajar konten */
+    /* Header dari includes/header.php bergeser 236px agar sejajar di kanan sidebar. */
     .header-staff,
     .header-owner,
     .header-customer {
@@ -881,7 +944,7 @@ body {
         font-size: 24px;
     }
 
-    /* nav bawah -> sidebar kiri */
+    /* Navigasi bawah di includes/footer.php bertransformasi menjadi sidebar vertikal kiri. */
     .bottom-nav {
         top: 0;
         bottom: 0;
@@ -930,7 +993,7 @@ body {
         background: var(--primary-subtle);
         color: var(--primary);
     }
-    /* indikator aktif: batang vertikal di kiri item, bukan garis di atas */
+    /* Indikator tab aktif di sidebar menggunakan batang vertikal di tepi kiri item. */
     .bottom-nav .nav-tab::before {
         top: 50%;
         left: 0;
@@ -955,7 +1018,7 @@ body {
         justify-content: center;
     }
 
-    /* area konten */
+    /* Area konten utama terpusat di kanan sidebar dengan lebar maksimal 1160px. */
     .content-area {
         margin-left: 236px;
         width: auto;
@@ -970,7 +1033,7 @@ body {
         max-width: 1160px;
     }
 
-    /* kartu & grid lebih lega */
+    /* Kartu, metrik, item transaksi, tombol, dan chip diberi jarak dan efek hover desktop. */
     .card {
         padding: 22px;
         transition: box-shadow 0.22s ease, transform 0.22s ease, border-color 0.22s ease;
@@ -1005,7 +1068,8 @@ body {
         color: var(--primary);
     }
 
-    /* form lebih sempit biar tidak melar (modal overlay jangan ikut dipersempit) */
+    /* Halaman berkelas .page-narrow (mis. kasir/transaksi-baru.php) dibatasi 940px agar
+       form tidak terlalu melar, sementara modal .sheet-overlay tetap bebas selebar viewport. */
     .page-narrow .content-area > *:not(.sheet-overlay):not(.fab-btn) {
         max-width: 940px;
     }
@@ -1014,12 +1078,12 @@ body {
         width: auto;
     }
 
-    /* kontrol segmented jangan melar penuh */
+    /* Tab segmented .master-tabs di admin/master.php dibatasi 380px agar proporsional. */
     .content-area > *:not(.fab-btn):not(.sheet-overlay).master-tabs {
         max-width: 380px;
     }
 
-    /* FAB menyesuaikan lebar konten */
+    /* Posisi FAB di desktop mengikuti batas kanan area konten utama. */
     .fab-btn {
         right: max(32px, calc(50vw - 640px));
         bottom: 32px;
