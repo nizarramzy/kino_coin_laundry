@@ -32,8 +32,9 @@ foreach ($current_tx_list as $t) {
     $display_income += ($t['total_bayar'] ?? $t['total_biaya'] ?? 0);
     $display_wash += ($t['koin_cuci'] ?? 0);
     $display_dry += ($t['koin_kering'] ?? 0);
-    $display_kg += floatval($t['qty_num'] ?? 1) * 7.5;
+    $display_kg += isset($t['berat_kg']) ? (float) $t['berat_kg'] : (floatval($t['qty_num'] ?? 1) * 7.5);
 }
+$display_kg = round($display_kg, 2);
 
 // Ambil detail jadwal shift kasir lewat get_active_kasir_shift(), lalu tangani form POST penutupan shift sebelum output HTML.
 // Memanggil db_close_shift() -> ShiftOperasionalController.php untuk mengakhiri shift di tabel shift_operasional & jadwal_shift dengan total kas fisik dan catatan.
@@ -117,16 +118,16 @@ require_once __DIR__ . '/../includes/header.php';
     <div class="card-title">Rekonsiliasi Kas Operasional</div>
     <div style="background: #f8fafc; border: 1.5px dashed var(--border); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
         <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
-            <span>Total Sistem:</span>
+            <span>Total Sistem (Shift Ini):</span>
             <strong style="font-size: 15px; color: var(--primary-dark);"><?= format_rupiah($display_income) ?></strong>
         </div>
         <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
             <span>Total Fisik Kas:</span>
-            <strong style="font-size: 15px; color: var(--success);"><?= format_rupiah($display_income) ?></strong>
+            <strong id="rekapFisikDisplay" style="font-size: 14px; color: var(--text-muted);">Diisi saat tutup shift</strong>
         </div>
         <div style="display: flex; justify-content: space-between; font-size: 13px; border-top: 1px solid var(--border); padding-top: 6px;">
             <span>Selisih:</span>
-            <strong style="color: var(--success);">Rp 0 (Sesuai)</strong>
+            <strong id="rekapSelisihDisplay" style="color: var(--text-muted);">Menunggu hitung fisik</strong>
         </div>
     </div>
 
@@ -153,11 +154,15 @@ require_once __DIR__ . '/../includes/header.php';
             <input type="hidden" name="action" value="tutup_shift">
             <div class="form-group">
                 <label class="form-label">Uang Fisik di Kasir (Rp)</label>
-                <input type="number" name="total_fisik" class="form-control" min="0" step="1" value="<?= (int) $display_income ?>" required>
+                <input type="number" id="inputTotalFisik" name="total_fisik" class="form-control" min="0" step="1" value="<?= (int) $display_income ?>" oninput="updateSelisihPreview()" required>
+                <!-- Preview selisih real-time antara uang fisik yang dihitung kasir dan total cash tercatat di sistem -->
+                <div id="selisihPreviewBox" style="margin-top: 8px; padding: 9px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; background: #dcfce7; color: #166534; border: 1px solid #bbf7d0;">
+                    Selisih: Rp 0 (Sesuai dengan sistem)
+                </div>
             </div>
             <div class="form-group">
-                <label class="form-label">Catatan (wajib jika tutup lebih awal)</label>
-                <input type="text" name="catatan" class="form-control" maxlength="200" placeholder="Contoh: tutup lebih awal, mesin rusak">
+                <label class="form-label">Catatan (wajib jika tutup lebih awal / disarankan jika ada selisih)</label>
+                <input type="text" name="catatan" class="form-control" maxlength="200" placeholder="Contoh: tutup lebih awal, kurang kembalian, mesin rusak">
             </div>
             <div style="display: flex; gap: 10px;">
                 <button type="button" class="btn btn-outline" onclick="closeModal('modalTutupShift')">Batal</button>
@@ -166,5 +171,57 @@ require_once __DIR__ . '/../includes/header.php';
         </form>
     </div>
 </div>
+
+<script>
+// Menghitung dan menampilkan selisih kas secara real-time saat kasir memasukkan nominal uang fisik di modal #modalTutupShift.
+// Membandingkan nilai #inputTotalFisik terhadap total sistem shift berjalan agar kasir langsung tahu jika kurang atau lebih.
+function updateSelisihPreview() {
+    var sistem = <?= (int) $display_income ?>;
+    var input = document.getElementById('inputTotalFisik');
+    var box = document.getElementById('selisihPreviewBox');
+    var fisikDisp = document.getElementById('rekapFisikDisplay');
+    var selisihDisp = document.getElementById('rekapSelisihDisplay');
+    if (!input || !box) return;
+
+    var fisik = parseInt(input.value, 10);
+    if (isNaN(fisik) || fisik < 0) fisik = 0;
+    var diff = fisik - sistem;
+    var absText = 'Rp ' + Math.abs(diff).toLocaleString('id-ID');
+
+    if (fisikDisp) {
+        fisikDisp.textContent = 'Rp ' + fisik.toLocaleString('id-ID');
+        fisikDisp.style.color = diff === 0 ? 'var(--success)' : (diff < 0 ? 'var(--danger)' : 'var(--warning)');
+    }
+
+    if (diff === 0) {
+        box.style.background = '#dcfce7';
+        box.style.color = '#166534';
+        box.style.borderColor = '#bbf7d0';
+        box.textContent = 'Selisih: Rp 0 (Sesuai dengan sistem)';
+        if (selisihDisp) {
+            selisihDisp.textContent = 'Rp 0 (Sesuai)';
+            selisihDisp.style.color = 'var(--success)';
+        }
+    } else if (diff < 0) {
+        box.style.background = '#fee2e2';
+        box.style.color = '#b91c1c';
+        box.style.borderColor = '#fecaca';
+        box.textContent = 'Selisih: -' + absText + ' (Kurang dari sistem — harap isi alasan di catatan)';
+        if (selisihDisp) {
+            selisihDisp.textContent = '-' + absText + ' (Kurang)';
+            selisihDisp.style.color = 'var(--danger)';
+        }
+    } else {
+        box.style.background = '#fef3c7';
+        box.style.color = '#92400e';
+        box.style.borderColor = '#fde68a';
+        box.textContent = 'Selisih: +' + absText + ' (Lebih dari sistem — harap isi alasan di catatan)';
+        if (selisihDisp) {
+            selisihDisp.textContent = '+' + absText + ' (Lebih)';
+            selisihDisp.style.color = 'var(--warning)';
+        }
+    }
+}
+</script>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

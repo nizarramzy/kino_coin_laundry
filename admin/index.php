@@ -79,14 +79,38 @@ if ($omset_kemarin > 0) {
         <a href="laporan.php" style="font-size: 12px; color: var(--primary-light); text-decoration: none; font-weight: 700;">Lihat Laporan →</a>
     </div>
 
-    <?php foreach (array_reverse($_SESSION['shifts_recap'] ?? []) as $sr): ?>
+    <?php foreach (array_reverse($_SESSION['shifts_recap'] ?? []) as $sr):
+        $sr_aktif = ($sr['status'] === 'Aktif');
+        $sr_selisih = (int) ($sr['selisih'] ?? 0);
+        $sr_fisik = $sr['total_fisik'] ?? null;
+        $sr_sistem = (int) ($sr['total_sistem'] ?? $sr['pendapatan'] ?? 0);
+        $sr_catatan = trim((string) ($sr['catatan'] ?? ''));
+
+        if ($sr_aktif) {
+            $badge_class = 'badge-kurang';
+            $badge_style = 'background:#fef3c7; color:#92400e;';
+            $badge_text = 'Aktif';
+        } elseif ($sr_selisih < 0) {
+            $badge_class = 'badge-kurang';
+            $badge_style = 'background:#fee2e2; color:#b91c1c;';
+            $badge_text = 'Selisih -' . format_rupiah(abs($sr_selisih));
+        } elseif ($sr_selisih > 0) {
+            $badge_class = 'badge-kurang';
+            $badge_style = 'background:#fef3c7; color:#92400e;';
+            $badge_text = 'Lebih +' . format_rupiah($sr_selisih);
+        } else {
+            $badge_class = 'badge-lunas';
+            $badge_style = '';
+            $badge_text = 'Sesuai';
+        }
+    ?>
     <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; margin-bottom: 10px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px;">
             <strong style="font-size: 13px; color: var(--text-main);">
                 <?= strtoupper($sr['tanggal']) ?> • <?= strtoupper($sr['shift']) ?>
             </strong>
-            <span class="badge <?= $sr['status'] === 'Valid' ? 'badge-lunas' : 'badge-kurang' ?>">
-                <?= htmlspecialchars($sr['status']) ?>
+            <span class="badge <?= $badge_class ?>" style="<?= $badge_style ?>">
+                <?= htmlspecialchars($badge_text) ?>
             </span>
         </div>
         <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 6px;">
@@ -96,6 +120,19 @@ if ($omset_kemarin > 0) {
             <span style="color: var(--text-muted);">Cuci: <?= $sr['koin_cuci'] ?> pcs | Kering: <?= $sr['koin_kering'] ?> pcs</span>
             <strong style="font-size: 14px; color: var(--primary-dark);"><?= format_rupiah($sr['pendapatan']) ?></strong>
         </div>
+        <?php if (!$sr_aktif && $sr_fisik !== null): ?>
+        <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px solid #eef2f7; font-size: 11px; color: var(--text-muted);">
+            <span>Sistem: <strong><?= format_rupiah($sr_sistem) ?></strong> • Fisik: <strong><?= format_rupiah((int) $sr_fisik) ?></strong></span>
+            <strong style="color: <?= $sr_selisih === 0 ? 'var(--success)' : ($sr_selisih < 0 ? 'var(--danger)' : 'var(--warning)') ?>;">
+                Selisih: <?= $sr_selisih === 0 ? 'Rp 0' : (($sr_selisih > 0 ? '+' : '-') . format_rupiah(abs($sr_selisih))) ?>
+            </strong>
+        </div>
+        <?php endif; ?>
+        <?php if ($sr_catatan !== ''): ?>
+        <div style="margin-top: 4px; font-size: 11px; color: var(--text-muted); font-style: italic;">
+            Catatan: <?= htmlspecialchars($sr_catatan) ?>
+        </div>
+        <?php endif; ?>
     </div>
     <?php endforeach; ?>
 </div>

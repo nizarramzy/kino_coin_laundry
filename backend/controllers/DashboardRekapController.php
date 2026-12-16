@@ -220,7 +220,8 @@ if ($module === 'dashboard' || $module === 'rekap') {
                     v.total_omzet,
                     v.total_sistem,
                     v.total_fisik,
-                    v.selisih
+                    v.selisih,
+                    so.catatan
              FROM v_rekap_shift_operasional v
              JOIN shift_operasional so ON so.id_shift_operasional = v.id_shift_operasional
              LEFT JOIN (
@@ -265,6 +266,7 @@ if ($module === 'dashboard' || $module === 'rekap') {
                 'total_sistem'         => (int) ($r['total_sistem'] ?? 0),
                 'total_fisik'          => $r['total_fisik'] !== null ? (int) $r['total_fisik'] : null,
                 'selisih'              => $r['selisih'] !== null ? (int) $r['selisih'] : null,
+                'catatan'              => $r['catatan'] !== null ? (string) $r['catatan'] : null,
             ];
         }, $rows);
 

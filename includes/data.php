@@ -327,6 +327,7 @@ function sync_live_database(): bool
                         ? (rtrim(rtrim(number_format($berat, 1, ',', ''), '0'), ',') . ' kg')
                         : 'item',
                     'qty_num' => 1,
+                    'berat_kg' => $berat,
                     'total_biaya' => (int) $row['total_bayar'],
                     'metode' => ucfirst((string) $row['jenis_pembayaran']),
                     'koin_cuci' => $koin_cuci,
@@ -369,7 +370,10 @@ function sync_live_database(): bool
                     'koin_cuci' => (int) ($row['koin_cuci'] ?? $row['total_koin'] ?? 0),
                     'koin_kering' => (int) ($row['koin_kering'] ?? 0),
                     'status' => $is_active ? 'Aktif' : 'Valid',
+                    'total_sistem' => (int) ($row['total_sistem'] ?? $row['total_omzet'] ?? 0),
+                    'total_fisik' => $row['total_fisik'] !== null ? (int) $row['total_fisik'] : null,
                     'selisih' => (int) ($row['selisih'] ?? 0),
+                    'catatan' => (string) ($row['catatan'] ?? ''),
                 ];
 
                 $presensi[] = [
