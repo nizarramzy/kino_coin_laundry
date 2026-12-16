@@ -153,7 +153,7 @@ require_once __DIR__ . '/../includes/header.php';
             <input type="hidden" name="action" value="tutup_shift">
             <div class="form-group">
                 <label class="form-label">Uang Fisik di Kasir (Rp)</label>
-                <input type="number" name="total_fisik" class="form-control" min="0" step="1000" value="<?= (int) $display_income ?>" required>
+                <input type="number" name="total_fisik" class="form-control" min="0" step="1" value="<?= (int) $display_income ?>" required>
             </div>
             <div class="form-group">
                 <label class="form-label">Catatan (wajib jika tutup lebih awal)</label>
