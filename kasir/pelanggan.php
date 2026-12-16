@@ -50,7 +50,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 header('Location: pelanggan.php?toast=saved');
                 exit;
             }
-            exit;
         }
     }
 }

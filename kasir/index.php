@@ -306,11 +306,12 @@ $disp_dry_val = format_rupiah($total_live_dry * 10000);
         </div>
 
         <div style="margin-bottom: 12px;">
-            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 6px;">Pindai Cepat (Simulasi Kode Member):</div>
+            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 6px;">Pindai Cepat (Member Terdaftar):</div>
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <button type="button" class="chip" style="font-size: 11px; padding: 4px 10px;" onclick="simulateQrScanSuccess('KC-P-0001')">KC-P-0001 (Budi)</button>
-                <button type="button" class="chip" style="font-size: 11px; padding: 4px 10px;" onclick="simulateQrScanSuccess('KC-P-0002')">KC-P-0002 (Sari)</button>
-                <button type="button" class="chip" style="font-size: 11px; padding: 4px 10px;" onclick="simulateQrScanSuccess('KC-P-0003')">KC-P-0003 (Andi)</button>
+                <?php foreach (array_slice($_SESSION['members'] ?? [], 0, 3) as $qm): ?>
+                    <?php if (empty($qm['kode_kartu'])) continue; ?>
+                    <button type="button" class="chip" style="font-size: 11px; padding: 4px 10px;" onclick="simulateQrScanSuccess(<?= htmlspecialchars(json_encode($qm['kode_kartu']), ENT_QUOTES) ?>)"><?= htmlspecialchars($qm['kode_kartu'] . ' (' . $qm['nama'] . ')') ?></button>
+                <?php endforeach; ?>
             </div>
         </div>
 
@@ -336,29 +337,31 @@ function showInvoiceDetail(trx) {
     document.getElementById('detailInvoiceId').textContent = trx.id;
     document.getElementById('detailCustomerName').textContent = trx.pelanggan;
 
-    const isToken = (trx.metode === 'Token');
+    const koinCuci = parseInt(trx.koin_cuci || 0, 10);
+    const koinKering = parseInt(trx.koin_kering || 0, 10);
+    const hasCoins = (koinCuci + koinKering) > 0;
     let paymentDetail = '';
 
-    if (isToken) {
+    if (hasCoins) {
         paymentDetail = `
             <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 12px; margin-bottom: 12px;">
                 <div style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase; margin-bottom: 6px;">
-                    Rincian Token Dibayar
+                    Rincian Koin Mesin (${trx.metode || 'Cash'})
                 </div>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-                    <span>Coin Cuci (${trx.koin_cuci || 0} pcs):</span>
-                    <strong>Rp ${((trx.koin_cuci || 0) * 7000).toLocaleString('id-ID')}</strong>
+                    <span>Coin Cuci:</span>
+                    <strong>${koinCuci} pcs</strong>
                 </div>
                 <div style="display: flex; justify-content: space-between;">
-                    <span>Coin Kering (${trx.koin_kering || 0} pcs):</span>
-                    <strong>Rp ${((trx.koin_kering || 0) * 10000).toLocaleString('id-ID')}</strong>
+                    <span>Coin Kering:</span>
+                    <strong>${koinKering} pcs</strong>
                 </div>
             </div>
         `;
     } else {
         paymentDetail = `
             <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 12px; margin-bottom: 12px; color: #15803d;">
-                <strong>Metode Bayar: Tunai / Transfer (Non-Token)</strong>
+                <strong>Metode Bayar: ${trx.metode || 'Tunai'} (Non-Token)</strong>
                 <p style="font-size: 11px; margin-top: 2px;">Diterima lunas di meja kasir tanpa penggunaan koin mesin.</p>
             </div>
         `;

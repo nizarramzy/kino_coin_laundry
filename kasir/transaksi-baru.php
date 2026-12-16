@@ -493,13 +493,14 @@ require_once __DIR__ . '/../includes/header.php';
             </div>
         </div>
 
-        <!-- Tombol simulasi scan barcode member lewat simulateQrScanSuccess() di assets/js/qr.js -->
+        <!-- Tombol pindai cepat member terdaftar dari database lewat simulateQrScanSuccess() di assets/js/qr.js -->
         <div style="margin-bottom: 12px;">
-            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 6px;">Pindai Cepat (Simulasi Kode Member):</div>
+            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 6px;">Pindai Cepat (Member Terdaftar):</div>
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <button type="button" class="chip" style="font-size: 11px; padding: 4px 10px;" onclick="simulateQrScanSuccess('KC-P-0001')">KC-P-0001 (Budi)</button>
-                <button type="button" class="chip" style="font-size: 11px; padding: 4px 10px;" onclick="simulateQrScanSuccess('KC-P-0002')">KC-P-0002 (Sari)</button>
-                <button type="button" class="chip" style="font-size: 11px; padding: 4px 10px;" onclick="simulateQrScanSuccess('KC-P-0003')">KC-P-0003 (Andi)</button>
+                <?php foreach (array_slice($_SESSION['members'] ?? [], 0, 3) as $qm): ?>
+                    <?php if (empty($qm['kode_kartu'])) continue; ?>
+                    <button type="button" class="chip" style="font-size: 11px; padding: 4px 10px;" onclick="simulateQrScanSuccess(<?= htmlspecialchars(json_encode($qm['kode_kartu']), ENT_QUOTES) ?>)"><?= htmlspecialchars($qm['kode_kartu'] . ' (' . $qm['nama'] . ')') ?></button>
+                <?php endforeach; ?>
             </div>
         </div>
 
@@ -529,6 +530,7 @@ document.addEventListener('DOMContentLoaded', function () {
         member_saved: ['Pelanggan baru tersimpan di database', 'success'],
         member_exists: ['Nomor WA sudah terdaftar, memakai data lama', 'info'],
         member_invalid: ['Nama dan nomor WhatsApp tidak valid', 'error'],
+        member_password: ['Password pelanggan minimal 8 karakter', 'error'],
         member_failed: ['Gagal menyimpan pelanggan ke database', 'error']
     };
     var key = <?= json_encode($_GET['toast']) ?>;
