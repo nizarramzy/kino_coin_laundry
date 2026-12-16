@@ -13,14 +13,25 @@ $filter = $_GET['filter'] ?? 'Semua';
 // Mengambil parameter filter dari URL ($_GET['filter']) lalu mencari profil member aktif di $_SESSION['members'].
 // Pencocokan dilakukan berdasarkan nama pengguna dari $_SESSION['username'] yang disimpan saat login di pelanggan/login.php atau pelanggan/daftar.php.
 $login_user_name = $_SESSION['username'] ?? 'Budi';
+$login_customer_id = (int) ($_SESSION['customer_id'] ?? 0);
 
 $current_member = null;
 $session_members = $_SESSION['members'] ?? [];
 $session_transactions = $_SESSION['transactions'] ?? [];
-foreach ($session_members as $m) {
-    if (strcasecmp($m['nama'], $login_user_name) === 0) {
-        $current_member = $m;
-        break;
+if ($login_customer_id > 0) {
+    foreach ($session_members as $m) {
+        if ((int) ($m['id'] ?? 0) === $login_customer_id) {
+            $current_member = $m;
+            break;
+        }
+    }
+}
+if (!$current_member) {
+    foreach ($session_members as $m) {
+        if (strcasecmp($m['nama'], $login_user_name) === 0) {
+            $current_member = $m;
+            break;
+        }
     }
 }
 
@@ -42,11 +53,16 @@ if (!$current_member) {
     $_SESSION['members'][] = $current_member;
 }
 
-// Menyaring daftar transaksi di $_SESSION['transactions'] yang hanya milik pelanggan ini (cocok nama atau kode_kartu).
+// Menyaring daftar transaksi di $_SESSION['transactions'] yang hanya milik pelanggan ini (cocok kode_kartu, WA, atau nama persis).
 // Sekaligus menghitung jumlah transaksi, total koin cuci, dan total koin kering untuk ditampilkan di kotak ringkasan metrik.
 $customer_txs = array_filter($session_transactions, function($t) use ($current_member) {
-    return (stripos($t['pelanggan'], $current_member['nama']) !== false) ||
-           (isset($t['kode_kartu']) && $t['kode_kartu'] === $current_member['kode_kartu']);
+    if (!empty($current_member['kode_kartu']) && !empty($t['kode_kartu']) && strcasecmp($t['kode_kartu'], $current_member['kode_kartu']) === 0) {
+        return true;
+    }
+    if (!empty($current_member['wa']) && !empty($t['wa']) && $t['wa'] === $current_member['wa']) {
+        return true;
+    }
+    return strcasecmp(trim((string) ($t['pelanggan'] ?? '')), trim((string) ($current_member['nama'] ?? ''))) === 0;
 });
 
 $total_tx_count = count($customer_txs);
@@ -84,7 +100,7 @@ if ($filter === '7 Hari') {
 }
 $disp_tx = $total_tx_count . 'x';
 $disp_wash = $total_wash_count . ' pcs';
-$disp_dry = $total_dry_count . ' pc';
+$disp_dry = $total_dry_count . ' pcs';
 ?>
 
 <script>

@@ -207,8 +207,8 @@ function sync_live_database(): bool
                 'kode_kartu' => (string) ($row['kode_kartu'] ?? ''),
                 'is_member' => in_array($row['is_member'], [true, 't', 1, '1'], true),
                 'tx_count' => (int) ($row['tx_count'] ?? 0),
-                'coin_cuci' => (int) ($row['total_koin'] ?? 0),
-                'coin_kering' => 0,
+                'coin_cuci' => (int) ($row['koin_cuci'] ?? $row['total_koin'] ?? 0),
+                'coin_kering' => (int) ($row['koin_kering'] ?? 0),
                 'password' => '',
             ];
         }
@@ -289,25 +289,30 @@ function sync_live_database(): bool
                 $berat = (float) ($row['total_berat'] ?? 0);
                 $waktu = strtotime((string) $row['tanggal_transaksi']);
 
-                // Bagi total koin menjadi koin_cuci dan koin_kering berdasarkan kata kunci nama layanan
-                // agar tampilan rincian token di halaman riwayat dan rekap tetap akurat.
-                $totalKoin = (int) ($row['total_koin'] ?? 0);
-                $coinText = str_ireplace('cuci kering drop off', '', $layananText);
-                $adaCuci = stripos($coinText, 'cuci') !== false || stripos($coinText, 'extra spin') !== false;
-                $adaKering = stripos($coinText, 'kering') !== false || stripos($coinText, 'extra dry') !== false;
-
-                if ($adaCuci && $adaKering) {
-                    $koin_cuci = (int) ceil($totalKoin / 2);
-                    $koin_kering = $totalKoin - $koin_cuci;
-                } elseif ($adaCuci) {
-                    $koin_cuci = $totalKoin;
-                    $koin_kering = 0;
-                } elseif ($adaKering) {
-                    $koin_cuci = 0;
-                    $koin_kering = $totalKoin;
+                // Ambil porsi koin_cuci dan koin_kering akurat langsung dari detail_transaksi di backend
+                // agar transaksi campuran (mis. Kering + Extra Spin + Extra Dry) tidak keliru terbagi.
+                if (array_key_exists('koin_cuci', $row) && array_key_exists('koin_kering', $row)) {
+                    $koin_cuci = (int) $row['koin_cuci'];
+                    $koin_kering = (int) $row['koin_kering'];
                 } else {
-                    $koin_cuci = $totalKoin;
-                    $koin_kering = 0;
+                    $totalKoin = (int) ($row['total_koin'] ?? 0);
+                    $coinText = str_ireplace('cuci kering drop off', '', $layananText);
+                    $adaCuci = stripos($coinText, 'cuci') !== false || stripos($coinText, 'extra spin') !== false;
+                    $adaKering = stripos($coinText, 'kering') !== false || stripos($coinText, 'extra dry') !== false;
+
+                    if ($adaCuci && $adaKering) {
+                        $koin_cuci = (int) ceil($totalKoin / 2);
+                        $koin_kering = $totalKoin - $koin_cuci;
+                    } elseif ($adaCuci) {
+                        $koin_cuci = $totalKoin;
+                        $koin_kering = 0;
+                    } elseif ($adaKering) {
+                        $koin_cuci = 0;
+                        $koin_kering = $totalKoin;
+                    } else {
+                        $koin_cuci = $totalKoin;
+                        $koin_kering = 0;
+                    }
                 }
 
                 $txs[] = [
@@ -361,8 +366,8 @@ function sync_live_database(): bool
                     'trx_count' => (int) $row['jumlah_transaksi'],
                     'total_kg' => (float) $row['total_berat'],
                     'pendapatan' => (int) $row['total_omzet'],
-                    'koin_cuci' => (int) $row['total_koin'],
-                    'koin_kering' => 0,
+                    'koin_cuci' => (int) ($row['koin_cuci'] ?? $row['total_koin'] ?? 0),
+                    'koin_kering' => (int) ($row['koin_kering'] ?? 0),
                     'status' => $is_active ? 'Aktif' : 'Valid',
                     'selisih' => (int) ($row['selisih'] ?? 0),
                 ];

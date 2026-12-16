@@ -101,17 +101,29 @@ function execute_sql(string $sql, array $params = []): int
 
 function actor(): array
 {
-    if (empty($_SESSION['user_id'])) respond(['error' => 'Harus login'], 401);
-    $u = one('SELECT id_pengguna,nama,username,role FROM pengguna WHERE id_pengguna=?', [(int)$_SESSION['user_id']]);
+    $sessionRole = strtolower((string) ($_SESSION['role'] ?? ''));
 
-    // Pelanggan tersimpan di tabel pelanggan, bukan pengguna
-    if (!$u && !empty($_SESSION['customer_id'])) {
+    // Pelanggan tersimpan di tabel pelanggan, bukan pengguna.
+    // Wajib dicek lebih dulu agar id_pelanggan tidak bertabrakan dengan id_pengguna staf.
+    if ($sessionRole === 'pelanggan' || (!empty($_SESSION['customer_id']) && empty($_SESSION['user_id']))) {
+        $custId = (int) ($_SESSION['customer_id'] ?? $_SESSION['user_id'] ?? 0);
+        if ($custId <= 0) {
+            respond(['error' => 'Harus login'], 401);
+        }
         $u = one(
             "SELECT id_pelanggan AS id_pengguna, nama_pelanggan AS nama, no_hp AS username, 'pelanggan' AS role
              FROM pelanggan WHERE id_pelanggan = ?",
-            [(int) $_SESSION['customer_id']]
+            [$custId]
         );
+        if (!$u) {
+            session_destroy();
+            respond(['error' => 'Akun tidak ditemukan'], 401);
+        }
+        return $u;
     }
+
+    if (empty($_SESSION['user_id'])) respond(['error' => 'Harus login'], 401);
+    $u = one('SELECT id_pengguna,nama,username,role FROM pengguna WHERE id_pengguna=?', [(int)$_SESSION['user_id']]);
 
     if (!$u) {
         session_destroy();

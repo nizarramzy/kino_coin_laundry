@@ -117,6 +117,8 @@ if ($module === 'transaksi') {
                     t.status_pengerjaan,
                     COALESCE(dt.total_berat, 0)::numeric(10,2) AS total_berat,
                     COALESCE(dt.total_koin, 0)::int AS total_koin,
+                    COALESCE(dt.koin_cuci, 0)::int AS koin_cuci,
+                    COALESCE(dt.koin_kering, 0)::int AS koin_kering,
                     COALESCE(dt.layanan, \'\') AS layanan
              FROM transaksi t
              JOIN pelanggan p USING (id_pelanggan)
@@ -126,6 +128,18 @@ if ($module === 'transaksi') {
                  SELECT d.id_transaksi,
                         SUM(COALESCE(d.berat, 0)) AS total_berat,
                         SUM(d.jumlah_koin) AS total_koin,
+                        SUM(CASE
+                            WHEN LOWER(l.nama_layanan) LIKE \'%drop off%\' OR LOWER(l.nama_layanan) LIKE \'%lipat%\' THEN 0
+                            WHEN LOWER(l.nama_layanan) LIKE \'%cuci%\' AND LOWER(l.nama_layanan) LIKE \'%kering%\' THEN (d.jumlah_koin / 2)
+                            WHEN LOWER(l.nama_layanan) LIKE \'%cuci%\' OR LOWER(l.nama_layanan) LIKE \'%extra spin%\' THEN d.jumlah_koin
+                            ELSE 0
+                        END) AS koin_cuci,
+                        SUM(CASE
+                            WHEN LOWER(l.nama_layanan) LIKE \'%drop off%\' OR LOWER(l.nama_layanan) LIKE \'%lipat%\' THEN 0
+                            WHEN LOWER(l.nama_layanan) LIKE \'%cuci%\' AND LOWER(l.nama_layanan) LIKE \'%kering%\' THEN (d.jumlah_koin - (d.jumlah_koin / 2))
+                            WHEN LOWER(l.nama_layanan) LIKE \'%kering%\' OR LOWER(l.nama_layanan) LIKE \'%extra dry%\' THEN d.jumlah_koin
+                            ELSE 0
+                        END) AS koin_kering,
                         STRING_AGG(DISTINCT l.nama_layanan, \', \') AS layanan
                  FROM detail_transaksi d
                  JOIN layanan l USING (id_layanan)
@@ -151,6 +165,8 @@ if ($module === 'transaksi') {
                 'status_pengerjaan' => (string) $r['status_pengerjaan'],
                 'total_berat'       => (float) $r['total_berat'],
                 'total_koin'        => (int) $r['total_koin'],
+                'koin_cuci'         => (int) ($r['koin_cuci'] ?? 0),
+                'koin_kering'       => (int) ($r['koin_kering'] ?? 0),
                 'layanan'           => (string) $r['layanan'],
             ];
         }, $rows);

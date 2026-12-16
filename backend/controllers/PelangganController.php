@@ -27,15 +27,30 @@ if ($module === 'pelanggan') {
                     (p.password_hash IS NOT NULL) AS is_member,
                     COALESCE(agg.tx_count, 0)::int AS tx_count,
                     COALESCE(agg.total_koin, 0)::int AS total_koin,
+                    COALESCE(agg.koin_cuci, 0)::int AS koin_cuci,
+                    COALESCE(agg.koin_kering, 0)::int AS koin_kering,
                     agg.terakhir_transaksi
              FROM pelanggan p
              LEFT JOIN (
                  SELECT t.id_pelanggan,
                         COUNT(DISTINCT t.id_transaksi) AS tx_count,
                         COALESCE(SUM(dt.jumlah_koin), 0) AS total_koin,
+                        COALESCE(SUM(CASE
+                            WHEN LOWER(l.nama_layanan) LIKE '%drop off%' OR LOWER(l.nama_layanan) LIKE '%lipat%' THEN 0
+                            WHEN LOWER(l.nama_layanan) LIKE '%cuci%' AND LOWER(l.nama_layanan) LIKE '%kering%' THEN (dt.jumlah_koin / 2)
+                            WHEN LOWER(l.nama_layanan) LIKE '%cuci%' OR LOWER(l.nama_layanan) LIKE '%extra spin%' THEN dt.jumlah_koin
+                            ELSE 0
+                        END), 0) AS koin_cuci,
+                        COALESCE(SUM(CASE
+                            WHEN LOWER(l.nama_layanan) LIKE '%drop off%' OR LOWER(l.nama_layanan) LIKE '%lipat%' THEN 0
+                            WHEN LOWER(l.nama_layanan) LIKE '%cuci%' AND LOWER(l.nama_layanan) LIKE '%kering%' THEN (dt.jumlah_koin - (dt.jumlah_koin / 2))
+                            WHEN LOWER(l.nama_layanan) LIKE '%kering%' OR LOWER(l.nama_layanan) LIKE '%extra dry%' THEN dt.jumlah_koin
+                            ELSE 0
+                        END), 0) AS koin_kering,
                         MAX(t.tanggal_transaksi) AS terakhir_transaksi
                  FROM transaksi t
                  LEFT JOIN detail_transaksi dt ON dt.id_transaksi = t.id_transaksi
+                 LEFT JOIN layanan l ON l.id_layanan = dt.id_layanan
                  GROUP BY t.id_pelanggan
              ) agg ON agg.id_pelanggan = p.id_pelanggan" . $where . "
              ORDER BY p.id_pelanggan DESC
@@ -54,6 +69,8 @@ if ($module === 'pelanggan') {
                 'is_member'          => in_array($row['is_member'], [true, 't', 1, '1'], true),
                 'tx_count'           => (int) ($row['tx_count'] ?? 0),
                 'total_koin'         => (int) ($row['total_koin'] ?? 0),
+                'koin_cuci'          => (int) ($row['koin_cuci'] ?? 0),
+                'koin_kering'        => (int) ($row['koin_kering'] ?? 0),
                 'terakhir_transaksi' => $row['terakhir_transaksi'] !== null ? (string) $row['terakhir_transaksi'] : null,
             ];
         }, $rows);

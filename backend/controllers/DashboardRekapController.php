@@ -215,12 +215,33 @@ if ($module === 'dashboard' || $module === 'rekap') {
                     v.jumlah_transaksi,
                     v.total_berat_kg AS total_berat,
                     v.total_koin_mesin AS total_koin,
+                    COALESCE(ck.koin_cuci, 0)::int AS koin_cuci,
+                    COALESCE(ck.koin_kering, 0)::int AS koin_kering,
                     v.total_omzet,
                     v.total_sistem,
                     v.total_fisik,
                     v.selisih
              FROM v_rekap_shift_operasional v
-             JOIN shift_operasional so ON so.id_shift_operasional = v.id_shift_operasional' . $rekapWhere . '
+             JOIN shift_operasional so ON so.id_shift_operasional = v.id_shift_operasional
+             LEFT JOIN (
+                 SELECT t.id_shift_operasional,
+                        SUM(CASE
+                            WHEN LOWER(l.nama_layanan) LIKE \'%drop off%\' OR LOWER(l.nama_layanan) LIKE \'%lipat%\' THEN 0
+                            WHEN LOWER(l.nama_layanan) LIKE \'%cuci%\' AND LOWER(l.nama_layanan) LIKE \'%kering%\' THEN (d.jumlah_koin / 2)
+                            WHEN LOWER(l.nama_layanan) LIKE \'%cuci%\' OR LOWER(l.nama_layanan) LIKE \'%extra spin%\' THEN d.jumlah_koin
+                            ELSE 0
+                        END) AS koin_cuci,
+                        SUM(CASE
+                            WHEN LOWER(l.nama_layanan) LIKE \'%drop off%\' OR LOWER(l.nama_layanan) LIKE \'%lipat%\' THEN 0
+                            WHEN LOWER(l.nama_layanan) LIKE \'%cuci%\' AND LOWER(l.nama_layanan) LIKE \'%kering%\' THEN (d.jumlah_koin - (d.jumlah_koin / 2))
+                            WHEN LOWER(l.nama_layanan) LIKE \'%kering%\' OR LOWER(l.nama_layanan) LIKE \'%extra dry%\' THEN d.jumlah_koin
+                            ELSE 0
+                        END) AS koin_kering
+                 FROM transaksi t
+                 JOIN detail_transaksi d ON d.id_transaksi = t.id_transaksi
+                 JOIN layanan l ON l.id_layanan = d.id_layanan
+                 GROUP BY t.id_shift_operasional
+             ) ck ON ck.id_shift_operasional = v.id_shift_operasional' . $rekapWhere . '
              ORDER BY v.id_shift_operasional DESC
              LIMIT ? OFFSET ?',
             $dataParams
@@ -238,6 +259,8 @@ if ($module === 'dashboard' || $module === 'rekap') {
                 'jumlah_transaksi'     => (int) ($r['jumlah_transaksi'] ?? 0),
                 'total_berat'          => (float) ($r['total_berat'] ?? 0),
                 'total_koin'           => (int) ($r['total_koin'] ?? 0),
+                'koin_cuci'            => (int) ($r['koin_cuci'] ?? 0),
+                'koin_kering'          => (int) ($r['koin_kering'] ?? 0),
                 'total_omzet'          => (int) ($r['total_omzet'] ?? 0),
                 'total_sistem'         => (int) ($r['total_sistem'] ?? 0),
                 'total_fisik'          => $r['total_fisik'] !== null ? (int) $r['total_fisik'] : null,
