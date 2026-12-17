@@ -27,15 +27,19 @@
     color: #ffffff;
     text-align: center;
 }
+/* Warna header kartu login KASIR (login-kasir.php) */
 .login-header-top.theme-kasir {
     background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
 }
+/* Warna header kartu login PEMILIK (login-pemilik.php) */
 .login-header-top.theme-pemilik {
     background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
 }
+/* Warna header kartu login PELANGGAN (pelanggan/login.php) */
 .login-header-top.theme-pelanggan {
     background: linear-gradient(135deg, #d97706 0%, #ea580c 100%);
 }
+/* Warna header kartu DAFTAR akun pelanggan (pelanggan/daftar.php) */
 .login-header-top.theme-daftar {
     background: linear-gradient(135deg, #d97706 0%, #ea580c 100%);
     padding: 26px 24px 20px 24px;
