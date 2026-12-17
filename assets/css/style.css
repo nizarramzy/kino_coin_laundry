@@ -438,30 +438,42 @@ body {
     transition: all 0.15s;
 }
 
+/* Tombol utama BIRU — ngaruh ke:
+   - Tombol "Masuk sebagai Kasir" di login-kasir.php
+   - Tombol "Simpan Transaksi", "Mulai Shift", "+ Tambah" (kasir/admin), "Simpan", "Gunakan Kode"
+   (Catatan: tombol "Masuk sebagai Pemilik" di login-pemilik.php & "Ya, Keluar" di footer.php punya inline style="background: #1e3a8a;" jadi kalau mau ubah warnanya edit di file PHP-nya atau hapus inline style tsb.) */
 .btn-primary {
     background: var(--primary-light);
     color: #ffffff;
 }
 
+/* Warna tombol .btn-primary saat kursor diarahkan (hover) */
 .btn-primary:hover {
     background: var(--primary-dark);
 }
 
+/* Tombol utama ORANYE — ngaruh ke:
+   - Tombol "Masuk" di pelanggan/login.php
+   - Tombol "Daftar Akun" di pelanggan/daftar.php
+   - Tombol "Masuk Pelanggan" di tampilan HP index.php */
 .btn-orange {
     background: var(--orange);
     color: #ffffff;
 }
 
+/* Warna tombol .btn-orange saat kursor diarahkan (hover) */
 .btn-orange:hover {
     background: #c2410c;
 }
 
+/* Tombol garis pinggir transparan — ngaruh ke semua tombol "Batal", "Tutup", "Scan Kartu", "+ Pelanggan Baru", "Edit", "Export" */
 .btn-outline {
     background: transparent;
     border: 1.5px solid var(--border);
     color: var(--text-main);
 }
 
+/* Warna tombol .btn-outline saat kursor diarahkan (hover) */
 .btn-outline:hover {
     background: #f1f5f9;
 }
